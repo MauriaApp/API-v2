@@ -138,12 +138,21 @@ export function parseFormPost(html: string): FormPost | null {
     return { action: decodeHtmlEntities(action), fields };
 }
 
-/** Strip HTML tags and collapse whitespace — names and titles only. */
+/**
+ * Strip HTML tags and collapse whitespace — names and titles only. Decoding
+ * runs first (Moodle sends `&lt;` for anything that must stay text), then the
+ * strip repeats until the string stops changing: removing one tag can glue its
+ * neighbours into a new one, so a single pass can leave markup behind.
+ */
 export function stripTags(html: string): string {
-    return decodeHtmlEntities(html)
-        .replace(/<[^>]*>/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
+    let text = decodeHtmlEntities(html);
+    let previous: string;
+    do {
+        previous = text;
+        text = text.replace(/<[^>]*>/g, "");
+    } while (text !== previous);
+
+    return text.replace(/\s+/g, " ").trim();
 }
 
 /** Decode the handful of entities Moodle and ests actually emit in names. */
