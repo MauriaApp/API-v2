@@ -13,6 +13,7 @@ import printRoutes from "./routes/print/index";
 import badjuniaRoutes from "./routes/badjunia/index";
 import palantirRoutes from "./routes/palantir/index";
 import { loadPersistedIndex } from "./routes/palantir/utils/palantir-index";
+import learningRoutes from "./routes/learning/index";
 import devRoutes from "./routes/dev/index";
 
 import Sentry from "@sentry/node";
@@ -80,6 +81,10 @@ const start = async () => {
         // Routes Palantir (recherche de plannings salle / enseignant / groupe)
         await Promise.all(
             Object.values(palantirRoutes).map((route) => app.register(route))
+        );
+        // Routes Junia Learning (Moodle derrière le SSO Microsoft, A2F incluse)
+        await Promise.all(
+            Object.values(learningRoutes).map((route) => app.register(route))
         );
         // Dev-only tooling routes (never registered in production builds)
         if (isDev) {
