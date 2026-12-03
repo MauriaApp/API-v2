@@ -157,11 +157,13 @@ export function stripTags(html: string): string {
 
 /** Decode the handful of entities Moodle and ests actually emit in names. */
 export function decodeHtmlEntities(text: string): string {
+    // `&amp;` goes last: unescaping it first would turn a doubly-encoded
+    // `&amp;lt;` into a real `<` instead of the literal `&lt;` it spells.
     return text
-        .replace(/&amp;/g, "&")
         .replace(/&lt;/g, "<")
         .replace(/&gt;/g, ">")
         .replace(/&quot;/g, '"')
         .replace(/&#39;/g, "'")
-        .replace(/&nbsp;/g, " ");
+        .replace(/&nbsp;/g, " ")
+        .replace(/&amp;/g, "&");
 }

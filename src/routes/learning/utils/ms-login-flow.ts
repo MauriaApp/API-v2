@@ -392,9 +392,9 @@ export class MicrosoftLoginFlow {
         this.sasFlowToken = begin.FlowToken ?? this.sasFlowToken;
         this.pollCount = 0;
         const entropy = begin.Entropy ? String(begin.Entropy) : null;
-        console.log(
-            `[learning-login] A2F started (${chosen.name}${entropy ? `, code ${entropy}` : ""})`
-        );
+        // The code itself never goes to the logs: it is the second factor, it
+        // is returned to the app and shown there, and nothing else.
+        console.log(`[learning-login] A2F started (${chosen.name})`);
         return { mfaCode: entropy };
     }
 
