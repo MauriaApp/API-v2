@@ -34,6 +34,9 @@ const start = async () => {
         await app.register(fastifyCors, {
             origin: true,
             credentials: true,
+            // Otherwise `fetch` hides the Moodle filename from the Webapp and
+            // downloads end up with the fallback name.
+            exposedHeaders: ["content-disposition"],
         });
 
         // Enregistrer Swagger en premier

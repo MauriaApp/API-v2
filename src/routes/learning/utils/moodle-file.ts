@@ -20,8 +20,7 @@ import { parsePluginFileUrl } from "./moodle-parser";
 export interface OpenedMoodleFile {
     stream: Readable;
     contentType: string;
-    /** Upstream header, kept as-is when Moodle names the file itself. */
-    contentDisposition: string | null;
+    /** The name Moodle gave the file, usable as-is by the browser. */
     filename: string;
 }
 
@@ -119,12 +118,66 @@ function filenameOf(
     return last ? safeDecode(last) : "fichier";
 }
 
+/** Fallback extension per content type, for files Moodle names without one. */
+const EXTENSIONS: Record<string, string> = {
+    "application/pdf": "pdf",
+    "application/msword": "doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        "docx",
+    "application/vnd.ms-excel": "xls",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    "application/vnd.ms-powerpoint": "ppt",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+        "pptx",
+    "application/zip": "zip",
+    "application/x-zip-compressed": "zip",
+    "text/plain": "txt",
+    "text/csv": "csv",
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+    "image/svg+xml": "svg",
+    "audio/mpeg": "mp3",
+    "video/mp4": "mp4",
+};
+
+/**
+ * The name the downloaded file carries: Moodle's own name, cleaned of the
+ * characters a filesystem refuses, with an extension when it has none so the
+ * phone can still open the file.
+ */
+export function downloadFilename(name: string, contentType: string): string {
+    const cleaned = name
+        .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 150);
+    const base = cleaned || "fichier";
+    if (/\.[a-z0-9]{1,5}$/i.test(base)) {
+        return base;
+    }
+    const extension = EXTENSIONS[contentType.split(";")[0]!.trim().toLowerCase()];
+    return extension ? `${base}.${extension}` : base;
+}
+
+/** `attachment` header that survives accents and quotes in Moodle filenames. */
+export function contentDisposition(filename: string): string {
+    const ascii = filename.replace(/["\\]/g, "").replace(/[^\x20-\x7e]/g, "_");
+    return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(
+        filename
+    )}`;
+}
+
 function asFile(response: UpstreamResponse, url: string): OpenedMoodleFile {
+    const contentType = response.contentType ?? "application/octet-stream";
     return {
         stream: response.stream,
-        contentType: response.contentType ?? "application/octet-stream",
-        contentDisposition: response.contentDisposition,
-        filename: filenameOf(response.contentDisposition, url),
+        contentType,
+        filename: downloadFilename(
+            filenameOf(response.contentDisposition, url),
+            contentType
+        ),
     };
 }
 

@@ -10,7 +10,11 @@ import {
     invalidateLearningSession,
 } from "../utils/learning-session-cache";
 import { withLearningSession } from "../learning";
-import { openMoodleFile, type OpenedMoodleFile } from "../utils/moodle-file";
+import {
+    contentDisposition,
+    openMoodleFile,
+    type OpenedMoodleFile,
+} from "../utils/moodle-file";
 import Sentry from "@sentry/node";
 
 const JUNIA_FILE_URL = /^https:\/\/junia-learning\.com\//;
@@ -18,10 +22,7 @@ const JUNIA_FILE_URL = /^https:\/\/junia-learning\.com\//;
 /** Stream the file: the browser and the Webapp never learn the cookies. */
 function sendFile(reply: FastifyReply, file: OpenedMoodleFile) {
     reply.header("content-type", file.contentType);
-    reply.header(
-        "content-disposition",
-        file.contentDisposition ?? `attachment; filename="${file.filename}"`
-    );
+    reply.header("content-disposition", contentDisposition(file.filename));
     return reply.send(file.stream);
 }
 
