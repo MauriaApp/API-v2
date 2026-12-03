@@ -392,9 +392,10 @@ export class MicrosoftLoginFlow {
         this.sasFlowToken = begin.FlowToken ?? this.sasFlowToken;
         this.pollCount = 0;
         const entropy = begin.Entropy ? String(begin.Entropy) : null;
-        // The code itself never goes to the logs: it is the second factor, it
-        // is returned to the app and shown there, and nothing else.
-        console.log(`[learning-login] A2F started (${chosen.name})`);
+        // Nothing from the MFA config reaches the logs: it is the object that
+        // carries the code, so even the method name counts as sensitive. The
+        // code is returned to the app and shown there, and nowhere else.
+        console.log("[learning-login] A2F started");
         return { mfaCode: entropy };
     }
 
