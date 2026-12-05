@@ -282,6 +282,26 @@ export function parseFolderPage(html: string): LearningFolderFile[] {
 }
 
 /**
+ * The URL an activity page shows in an iframe. The Wooclap plugin renders its
+ * event that way (`<iframe id="contentframe" src="...">`, see
+ * `wooclap_frame_view` in mod_wooclap), with the signed event URL — token
+ * included — in the query string: that URL works on its own, without any
+ * Junia Learning session.
+ */
+export function parseFrameUrl(html: string): string | null {
+    const frames = [...html.matchAll(/<iframe[^>]*>/gi)];
+    const srcs = frames
+        .map((frame) => /src="([^"]+)"/i.exec(frame[0])?.[1])
+        .filter((src): src is string => Boolean(src));
+    // The content frame is the activity itself; anything else on the page
+    // belongs to the theme.
+    const content = frames.find((frame) => /\bid="contentframe"/i.test(frame[0]));
+    const preferred = content ? /src="([^"]+)"/i.exec(content[0])?.[1] : undefined;
+    const url = decodeHtmlEntities(preferred ?? srcs[0] ?? "");
+    return /^https?:\/\//i.test(url) ? url : null;
+}
+
+/**
  * The first `pluginfile.php` link of a page. A `mod/resource` view page is a
  * landing page around the real file (preview, download button, or an
  * `<object>` embed), so the streamer has to follow the link it carries
@@ -294,6 +314,48 @@ export function parsePluginFileUrl(html: string): string | null {
         return null;
     }
     const url = decodeHtmlEntities(match[1]);
+    return url.startsWith("/") ? `https://junia-learning.com${url}` : url;
+}
+
+/**
+ * The tool URL of an LTI launch. The page posts its signed payload to that
+ * form, and the action is the tool's own entry point (Wooflash:
+ * `/join/<code>`) — a plain link that works without any Moodle session, which
+ * the frame around it (`mod/lti/launch.php`) does not.
+ */
+export function parseLaunchFormUrl(html: string): string | null {
+    for (const form of html.matchAll(/<form[^>]*>/gi)) {
+        const action = /action="([^"]+)"/i.exec(form[0])?.[1];
+        if (!action) {
+            continue;
+        }
+        const url = decodeHtmlEntities(action);
+        if (!/^https?:\/\//i.test(url)) {
+            continue;
+        }
+        if (new URL(url).hostname.endsWith("junia-learning.com")) {
+            continue;
+        }
+        return url;
+    }
+    return null;
+}
+
+/**
+ * The "disagree" link of Wooclap's consent screen. Nothing renders until the
+ * Moodle session has answered it (`wooclap_consent_screen.php` redirects
+ * there), and answering "no" is what keeps the student's address out of the
+ * frame's token.
+ */
+export function parseConsentDeclineUrl(html: string): string | null {
+    const link =
+        /href="([^"]*\/mod\/wooclap\/wooclap_consent_screen\.php\?[^"]*hasConsented=0[^"]*)"/i.exec(
+            html
+        )?.[1];
+    if (!link) {
+        return null;
+    }
+    const url = decodeHtmlEntities(link);
     return url.startsWith("/") ? `https://junia-learning.com${url}` : url;
 }
 
