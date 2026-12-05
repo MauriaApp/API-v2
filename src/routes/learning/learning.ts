@@ -111,10 +111,9 @@ export class JuniaLearning {
 
     /**
      * One level of the catalogue: the sub-categories and the courses Moodle
-     * lists. Everything is shown — a category page carries the other
-     * section's courses too — and each entry says whether it belongs to the
-     * student's own catalogue (`inCatalogue`), so the app can mark the rest.
-     * The root screen still lands where their branches split (JUNIA and CPGE
+     * lists, reduced to the student's own catalogue — a category page carries
+     * the other sections' courses too, and they are filtered out here. The
+     * root screen still lands where their branches split (JUNIA and CPGE
      * - Ozanam) instead of on the 2 800 categories of the site.
      */
     async getCategory(categoryId?: number): Promise<LearningCategoryPage> {
@@ -126,12 +125,10 @@ export class JuniaLearning {
                 ? `/course/index.php?categoryid=${parentId}`
                 : "/course/index.php";
             const html = await getMoodlePage(this.client, path);
-            const page = tagCatalogue(parseCategoryPage(html), catalogue);
-            const marked = page.categories.filter(
-                (category) => category.inCatalogue === false
-            ).length;
+            const raw = parseCategoryPage(html);
+            const page = filterCatalogue(raw, catalogue);
             console.log(
-                `[learning] root (from category ${parentId ?? "catalogue"}): ${page.categories.length} categories (${marked} out of catalogue)`
+                `[learning] root (from category ${parentId ?? "catalogue"}): kept ${page.categories.length} of ${raw.categories.length} categories`
             );
             return { id: parentId, ...page };
         }
@@ -140,15 +137,10 @@ export class JuniaLearning {
             this.client,
             `/course/index.php?categoryid=${categoryId}`
         );
-        const page = tagCatalogue(parseCategoryPage(html), catalogue);
-        const marked = page.courses.filter(
-            (course) => course.inCatalogue === false
-        ).length;
-        const markedCategories = page.categories.filter(
-            (category) => category.inCatalogue === false
-        ).length;
+        const raw = parseCategoryPage(html);
+        const page = filterCatalogue(raw, catalogue);
         console.log(
-            `[learning] category ${categoryId}: ${page.categories.length} sub-categories (${markedCategories} out of catalogue), ${page.courses.length} courses (${marked} out of catalogue)`
+            `[learning] category ${categoryId}: kept ${page.categories.length} of ${raw.categories.length} sub-categories, ${page.courses.length} of ${raw.courses.length} courses`
         );
         return { id: categoryId, ...page };
     }
@@ -411,12 +403,12 @@ function parseCoursesAjaxResponse(body: string): CoursesAjaxResult {
 }
 
 /**
- * Flag every entry of a category page with its membership of the student's
- * own catalogue: a course is theirs when they are enrolled in it, a
- * sub-category theirs when it sits on the path of one of those courses.
- * Nothing is flagged when the enrolments are unknown.
+ * Keep only the entries of a category page that belong to the student's own
+ * catalogue: the sub-categories on the path of one of their courses and the
+ * courses they are enrolled in. Nothing is filtered when the enrolments
+ * are unknown (an empty screen would be worse than the full list).
  */
-function tagCatalogue(
+function filterCatalogue(
     page: { categories: LearningCategory[]; courses: LearningCourse[] },
     catalogue: EnrolledCatalogue | null
 ): { categories: LearningCategory[]; courses: LearningCourse[] } {
@@ -426,14 +418,10 @@ function tagCatalogue(
     const relevant = new Set(catalogue.relevantIds);
     const enrolled = new Set(catalogue.courseIds ?? []);
     return {
-        categories: page.categories.map((category) => ({
-            ...category,
-            inCatalogue: relevant.has(category.id),
-        })),
-        courses: page.courses.map((course) => ({
-            ...course,
-            inCatalogue: enrolled.has(course.id),
-        })),
+        categories: page.categories.filter((category) =>
+            relevant.has(category.id)
+        ),
+        courses: page.courses.filter((course) => enrolled.has(course.id)),
     };
 }
 

@@ -32,11 +32,6 @@ export interface LearningCategoriesRequest extends LearningCredentialsRequest {
 export interface LearningCategory {
     id: number;
     name: string;
-    /**
-     * Whether the category sits on the path of one of the student's courses.
-     * Absent when the enrolments are unknown (nothing is marked then).
-     */
-    inCatalogue?: boolean;
 }
 
 /**
@@ -67,11 +62,6 @@ export interface LearningCourse {
     name: string;
     shortname: string;
     url: string;
-    /**
-     * Whether the student is enrolled in the course: a category page lists
-     * every visible course, including the other section's.
-     */
-    inCatalogue?: boolean;
 }
 
 /** One activity or resource inside a course section. */
