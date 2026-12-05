@@ -23,6 +23,12 @@ const JUNIA_FILE_URL = /^https:\/\/junia-learning\.com\//;
 function sendFile(reply: FastifyReply, file: OpenedMoodleFile) {
     reply.header("content-type", file.contentType);
     reply.header("content-disposition", contentDisposition(file.filename));
+    // Announced upstream size, when Moodle sent one: the Webapp turns it
+    // into a percentage while reading the body. (content-length is a
+    // CORS-safelisted response header, no exposure needed.)
+    if (file.contentLength !== null) {
+        reply.header("content-length", file.contentLength);
+    }
     return reply.send(file.stream);
 }
 

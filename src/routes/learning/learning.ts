@@ -40,6 +40,11 @@ import {
     type ParsedSection,
 } from "./utils/moodle-parser";
 import { openMoodleFile, type OpenedMoodleFile } from "./utils/moodle-file";
+import {
+    bumpLearningProgress,
+    clearLearningProgress,
+    setLearningProgress,
+} from "./utils/learning-progress";
 
 export class JuniaLearning {
     private client: Got;
@@ -161,49 +166,60 @@ export class JuniaLearning {
             if (courses.length === 0) {
                 return null;
             }
-            const categoriesByCourse = await this.getCourseCategories(
-                courses.map((course) => course.id)
-            );
-            if (categoriesByCourse.size === 0) {
-                return null;
-            }
-            const rootHtml = await getMoodlePage(
-                this.client,
-                "/course/index.php"
-            );
-            const parents = parseCategoryParents(rootHtml);
-            const chains = [...new Set(categoriesByCourse.values())]
-                .map((categoryId) => categoryChain(parents, categoryId))
-                .filter((chain) => chain.length > 0);
-            if (chains.length === 0) {
-                return null;
-            }
-
-            // Longest ancestor chain shared by every enrolled course: the
-            // screen before it is a pure wrapper (Hors Catalogue).
-            let prefix = chains[0]!;
-            for (const chain of chains) {
-                let i = 0;
-                while (
-                    i < prefix.length &&
-                    i < chain.length &&
-                    prefix[i] === chain[i]
-                ) {
-                    i++;
+            // One progress unit per course page, polled by the Webapp while
+            // the categories request is in flight.
+            setLearningProgress(this.email, {
+                phase: "catalogue",
+                done: 0,
+                total: courses.length,
+            });
+            try {
+                const categoriesByCourse = await this.getCourseCategories(
+                    courses.map((course) => course.id)
+                );
+                if (categoriesByCourse.size === 0) {
+                    return null;
                 }
-                prefix = prefix.slice(0, i);
+                const rootHtml = await getMoodlePage(
+                    this.client,
+                    "/course/index.php"
+                );
+                const parents = parseCategoryParents(rootHtml);
+                const chains = [...new Set(categoriesByCourse.values())]
+                    .map((categoryId) => categoryChain(parents, categoryId))
+                    .filter((chain) => chain.length > 0);
+                if (chains.length === 0) {
+                    return null;
+                }
+
+                // Longest ancestor chain shared by every enrolled course: the
+                // screen before it is a pure wrapper (Hors Catalogue).
+                let prefix = chains[0]!;
+                for (const chain of chains) {
+                    let i = 0;
+                    while (
+                        i < prefix.length &&
+                        i < chain.length &&
+                        prefix[i] === chain[i]
+                    ) {
+                        i++;
+                    }
+                    prefix = prefix.slice(0, i);
+                }
+                const catalogue: EnrolledCatalogue = {
+                    rootParentId:
+                        prefix.length > 0 ? prefix[prefix.length - 1]! : null,
+                    relevantIds: [...new Set(chains.flat())],
+                    courseIds: courses.map((course) => course.id),
+                };
+                storeCatalogue(this.email, catalogue);
+                console.log(
+                    `[learning] enrolled catalogue: root from ${catalogue.rootParentId ?? "catalogue"}, ${catalogue.relevantIds.length} categories on paths, ${catalogue.courseIds.length} courses`
+                );
+                return catalogue;
+            } finally {
+                clearLearningProgress(this.email);
             }
-            const catalogue: EnrolledCatalogue = {
-                rootParentId:
-                    prefix.length > 0 ? prefix[prefix.length - 1]! : null,
-                relevantIds: [...new Set(chains.flat())],
-                courseIds: courses.map((course) => course.id),
-            };
-            storeCatalogue(this.email, catalogue);
-            console.log(
-                `[learning] enrolled catalogue: root from ${catalogue.rootParentId ?? "catalogue"}, ${catalogue.relevantIds.length} categories on paths, ${catalogue.courseIds.length} courses`
-            );
-            return catalogue;
         } catch (error) {
             if (error instanceof LearningLoginRequiredError) {
                 throw error;
@@ -248,6 +264,7 @@ export class JuniaLearning {
                     `[learning] could not read the category of course ${courseId}`
                 );
             }
+            bumpLearningProgress(this.email);
             await worker();
         };
         await Promise.all(
@@ -286,24 +303,38 @@ export class JuniaLearning {
 
         // The tiles format renders a single tile: fetch the remaining
         // sections the page advertises as placeholders.
-        for (const index of listSectionIndexes(firstPage)) {
-            if (sections.has(index) || index > 30) {
-                continue;
-            }
-            try {
-                const html = await getMoodlePage(
-                    this.client,
-                    `/course/view.php?id=${courseId}&section=${index}`
-                );
-                merge(parseCoursePage(html).sections);
-            } catch (error) {
-                if (error instanceof LearningLoginRequiredError) {
-                    throw error;
+        const pending = listSectionIndexes(firstPage).filter(
+            (index) => !sections.has(index) && index <= 30
+        );
+        if (pending.length > 0) {
+            // One progress unit per section, polled by the Webapp while the
+            // course request is in flight.
+            setLearningProgress(this.email, {
+                phase: "course",
+                done: 0,
+                total: pending.length,
+            });
+        }
+        try {
+            for (const index of pending) {
+                try {
+                    const html = await getMoodlePage(
+                        this.client,
+                        `/course/view.php?id=${courseId}&section=${index}`
+                    );
+                    merge(parseCoursePage(html).sections);
+                } catch (error) {
+                    if (error instanceof LearningLoginRequiredError) {
+                        throw error;
+                    }
+                    console.warn(
+                        `[learning] section ${index} of course ${courseId} unavailable`
+                    );
                 }
-                console.warn(
-                    `[learning] section ${index} of course ${courseId} unavailable`
-                );
+                bumpLearningProgress(this.email);
             }
+        } finally {
+            clearLearningProgress(this.email);
         }
 
         const ordered = [...sections.entries()]

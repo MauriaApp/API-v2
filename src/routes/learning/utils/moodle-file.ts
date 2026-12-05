@@ -22,6 +22,8 @@ export interface OpenedMoodleFile {
     contentType: string;
     /** The name Moodle gave the file, usable as-is by the browser. */
     filename: string;
+    /** Upstream size when Moodle announced it, for the Webapp's progress bar. */
+    contentLength: number | null;
 }
 
 interface UpstreamResponse {
@@ -29,6 +31,7 @@ interface UpstreamResponse {
     statusCode: number;
     contentType: string | null;
     contentDisposition: string | null;
+    contentLength: number | null;
 }
 
 /** Moodle's login page: the session died between two requests. */
@@ -68,6 +71,7 @@ function openUpstream(
                 statusCode: upstream.statusCode ?? 0,
                 contentType: header("content-type"),
                 contentDisposition: header("content-disposition"),
+                contentLength: Number(header("content-length")) || null,
             });
         });
         stream.on("error", reject);
@@ -174,6 +178,7 @@ function asFile(response: UpstreamResponse, url: string): OpenedMoodleFile {
     return {
         stream: response.stream,
         contentType,
+        contentLength: response.contentLength,
         filename: downloadFilename(
             filenameOf(response.contentDisposition, url),
             contentType
