@@ -317,6 +317,15 @@ export function parsePluginFileUrl(html: string): string | null {
     return url.startsWith("/") ? `https://junia-learning.com${url}` : url;
 }
 
+/** Whether a URL lives on Junia Learning itself, look-alike hosts excluded. */
+export function isMoodleUrl(url: string): boolean {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return (
+        hostname === "junia-learning.com" ||
+        hostname.endsWith(".junia-learning.com")
+    );
+}
+
 /**
  * The tool URL of an LTI launch. The page posts its signed payload to that
  * form, and the action is the tool's own entry point (Wooflash:
@@ -333,7 +342,7 @@ export function parseLaunchFormUrl(html: string): string | null {
         if (!/^https?:\/\//i.test(url)) {
             continue;
         }
-        if (new URL(url).hostname.endsWith("junia-learning.com")) {
+        if (isMoodleUrl(url)) {
             continue;
         }
         return url;

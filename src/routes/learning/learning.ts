@@ -38,6 +38,7 @@ import {
     parseCoursePage,
     parseDashboardCourses,
     parseFolderPage,
+    isMoodleUrl,
     parseFrameUrl,
     parseLaunchFormUrl,
     parseSectionTitles,
@@ -470,11 +471,6 @@ export class JuniaLearning {
     async openFile(url: string): Promise<OpenedMoodleFile> {
         return openMoodleFile(this.cookieJar, url);
     }
-}
-
-/** Whether a URL lives on Junia Learning itself. */
-function isMoodleUrl(url: string): boolean {
-    return new URL(url).hostname.endsWith("junia-learning.com");
 }
 
 const COURSES_AJAX_METHOD =
