@@ -5,6 +5,7 @@ import { learningCourseRoute } from "./course/route";
 import { learningFolderRoute } from "./folder/route";
 import { learningDownloadRoute } from "./download/route";
 import { learningProgressRoute } from "./progress/route";
+import { learningResolveRoute } from "./resolve/route";
 
 export default {
     learningLoginRoute,
@@ -14,4 +15,5 @@ export default {
     learningFolderRoute,
     learningDownloadRoute,
     learningProgressRoute,
+    learningResolveRoute,
 };

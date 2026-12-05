@@ -34,9 +34,14 @@ import {
     listSectionIndexes,
     parseCategoryPage,
     parseCategoryParents,
+    parseConsentDeclineUrl,
     parseCoursePage,
     parseDashboardCourses,
     parseFolderPage,
+    isMoodleUrl,
+    parseFrameUrl,
+    parseLaunchFormUrl,
+    parseSectionTitles,
     type ParsedSection,
 } from "./utils/moodle-parser";
 import { openMoodleFile, type OpenedMoodleFile } from "./utils/moodle-file";
@@ -300,6 +305,11 @@ export class JuniaLearning {
             }
         };
         merge(parseCoursePage(firstPage).sections);
+        // The tiles of the course page are the only place the section names
+        // are written: the per-section pages the loop below fetches carry
+        // none, so their own first heading (the message drawer's) used to name
+        // every section "Messagerie".
+        const titles = parseSectionTitles(firstPage);
 
         // The tiles format renders a single tile: fetch the remaining
         // sections the page advertises as placeholders.
@@ -339,7 +349,10 @@ export class JuniaLearning {
 
         const ordered = [...sections.entries()]
             .sort(([a], [b]) => a - b)
-            .map(([, section]) => section)
+            .map(([index, section]) => ({
+                ...section,
+                name: titles.get(index) || section.name,
+            }))
             .filter(
                 (section) => section.items.length > 0 || section.name !== ""
             );
@@ -350,6 +363,105 @@ export class JuniaLearning {
         const path = new URL(url).pathname + new URL(url).search;
         const html = await getMoodlePage(this.client, path);
         return parseFolderPage(html);
+    }
+
+    /**
+     * The external URL behind an activity: the Wooclap event its page embeds
+     * in an iframe, or where a `mod/url` link redirects. Handing that URL to
+     * the browser skips Moodle's page, which is the only part that needs a
+     * Junia Learning session — the app never has one.
+     */
+    async resolveActivity(url: string): Promise<string> {
+        const path = new URL(url).pathname + new URL(url).search;
+        if (/\/mod\/url\/view\.php$/.test(new URL(url).pathname)) {
+            const response = await this.client.get(
+                `${JUNIA_LEARNING_BASE_URL}${path}`,
+                { responseType: "text", followRedirect: false }
+            );
+            const location = response.headers.location;
+            if (
+                typeof location === "string" &&
+                /^https?:\/\//i.test(location)
+            ) {
+                return location;
+            }
+            const body = String(response.body);
+            if (/path-login|login\/index\.php" method="post"/.test(body)) {
+                throw new LearningLoginRequiredError();
+            }
+            // "Open" display: the redirect above; "embed" display: an iframe.
+            const embedded = parseFrameUrl(body);
+            if (embedded) {
+                return embedded;
+            }
+            throw new Error("Ce lien Junia Learning ne mène vers aucun site");
+        }
+
+        let html = await getMoodlePage(this.client, path);
+        let frame = parseFrameUrl(html);
+        if (!frame) {
+            // Wooclap hides its frame behind a consent screen until the
+            // session has answered it.
+            const consented = await this.declineWooclapConsent(html);
+            if (consented) {
+                html = consented;
+                frame = parseFrameUrl(html);
+            }
+        }
+        if (frame && !isMoodleUrl(frame)) {
+            return frame;
+        }
+
+        // The frame points back at Moodle (an LTI tool): the page in it is a
+        // launch form whose action is the tool's own entry point, and that
+        // link works on its own.
+        const launch = await this.launchTarget(html, frame);
+        if (launch) {
+            return launch;
+        }
+        throw new Error(
+            "Cette activité Junia Learning n'expose aucun lien externe"
+        );
+    }
+
+    /**
+     * The tool URL behind an LTI launch: the form action of the activity page
+     * itself, or of the launch page its frame points at.
+     */
+    private async launchTarget(
+        html: string,
+        frame: string | null
+    ): Promise<string | null> {
+        const direct = parseLaunchFormUrl(html);
+        if (direct) {
+            return direct;
+        }
+        if (!frame || !isMoodleUrl(frame)) {
+            return null;
+        }
+        const link = new URL(frame);
+        return parseLaunchFormUrl(
+            await getMoodlePage(this.client, link.pathname + link.search)
+        );
+    }
+
+    /**
+     * Wooclap puts a consent screen in front of its frame until the Moodle
+     * session has answered (see `wooclap_consent_screen.php`): the activity
+     * page redirects there, so a plain fetch never reaches the iframe.
+     *
+     * Mauria answers the page's own "disagree" link, which flags the session
+     * and leads back to the activity. The QCM opens the same, and the
+     * student's address stays out of the token instead of being handed to a
+     * third party on their behalf.
+     */
+    private async declineWooclapConsent(html: string): Promise<string | null> {
+        const declined = parseConsentDeclineUrl(html);
+        if (!declined) {
+            return null;
+        }
+        const link = new URL(declined);
+        return getMoodlePage(this.client, link.pathname + link.search);
     }
 
     /**

@@ -18,6 +18,14 @@ export interface LearningFolderRequest extends LearningCredentialsRequest {
     url: string;
 }
 
+export interface LearningResolveRequest extends LearningCredentialsRequest {
+    /**
+     * Full Moodle URL of an activity whose real target lives outside Junia
+     * Learning (a Wooclap event, a `mod/url` link).
+     */
+    url: string;
+}
+
 export interface LearningCategoriesRequest extends LearningCredentialsRequest {
     /** Omitted for the root of the catalogue, otherwise the category id. */
     categoryId?: number;
