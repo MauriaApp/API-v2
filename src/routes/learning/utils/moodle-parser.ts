@@ -74,7 +74,13 @@ export function parseCoursePage(html: string): {
     const collectItems = (chunk: string): LearningCourseItem[] => {
         const items: LearningCourseItem[] = [];
         const seenInChunk = new Set<number>();
-        // Activity `<li>` tags carry the metadata directly.
+        // Activity `<li>` tags carry the metadata directly. The module's own
+        // anchor is the source of truth for both its name and its URL: the
+        // tiles theme writes composite `data-modtype` markers
+        // ("resource_pdf" = a resource displayed as a PDF) whose name has no
+        // plugin folder, so building `/mod/resource_pdf/view.php` from it
+        // lands on a 404. The `mod_<name>` class is the fallback, the data
+        // attribute only the last resort.
         for (const match of chunk.matchAll(
             /<li[^>]*class="[^"]*\bactivity\b[^"]*"[^>]*>/g
         )) {
@@ -83,18 +89,36 @@ export function parseCoursePage(html: string): {
                 /id="module-(\d+)"/.exec(tag)?.[1] ??
                     /data-id="(\d+)"/.exec(tag)?.[1]
             );
-            const modtype = /data-modtype="([^"]+)"/.exec(tag)?.[1] ?? "";
-            if (!Number.isFinite(id) || !modtype) continue;
-            if (itemsById.has(id) || seenInChunk.has(id)) continue;
+            if (
+                !Number.isFinite(id) ||
+                itemsById.has(id) ||
+                seenInChunk.has(id)
+            ) {
+                continue;
+            }
             const title =
                 decodeHtmlEntities(
                     /data-title="([^"]*)"/.exec(tag)?.[1] ?? ""
                 ) || findInstanceName(chunk, id);
+            const anchor = new RegExp(
+                `href="([^"]*/mod/(\\w+)/view\\.php\\?id=${id}(?=[&#"])[^"]*)"`
+            ).exec(chunk);
+            const modname =
+                anchor?.[2] ??
+                /\bmod_([a-z][a-z0-9_]*)/.exec(tag)?.[1] ??
+                /data-modtype="([^"]+)"/.exec(tag)?.[1] ??
+                "";
+            if (!modname) continue;
+            const rawUrl = anchor
+                ? decodeHtmlEntities(anchor[1] ?? "")
+                : `https://junia-learning.com/mod/${modname}/view.php?id=${id}`;
             const item: LearningCourseItem = {
                 id,
                 name: title,
-                type: moduleType(modtype),
-                url: `https://junia-learning.com/mod/${modtype}/view.php?id=${id}`,
+                type: moduleType(modname),
+                url: rawUrl.startsWith("/")
+                    ? `https://junia-learning.com${rawUrl}`
+                    : rawUrl,
             };
             itemsById.set(id, item);
             seenInChunk.add(id);
