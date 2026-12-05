@@ -5,9 +5,10 @@ import { invalidateCatalogue } from "../utils/learning-session-cache";
 
 export async function learningCategoriesRoute(fastify: FastifyInstance) {
     /**
-     * One level of the Junia Learning catalogue. No `categoryId` → the root
-     * categories (JUNIA, CPGE - Ozanam, ...); with it → that category's
-     * sub-categories and courses.
+     * One level of the Junia Learning catalogue, reduced to the student's
+     * own entries. No `categoryId` → the root categories (JUNIA,
+     * CPGE - Ozanam, ...); with it → that category's sub-categories and
+     * courses.
      */
     fastify.post<{ Body: LearningCategoriesRequest }>(
         "/learning/categories",
@@ -40,9 +41,6 @@ export async function learningCategoriesRoute(fastify: FastifyInstance) {
                                             properties: {
                                                 id: { type: "number" },
                                                 name: { type: "string" },
-                                                inCatalogue: {
-                                                    type: "boolean",
-                                                },
                                             },
                                         },
                                     },
@@ -55,9 +53,6 @@ export async function learningCategoriesRoute(fastify: FastifyInstance) {
                                                 name: { type: "string" },
                                                 shortname: { type: "string" },
                                                 url: { type: "string" },
-                                                inCatalogue: {
-                                                    type: "boolean",
-                                                },
                                             },
                                         },
                                     },
