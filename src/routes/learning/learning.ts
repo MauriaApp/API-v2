@@ -37,6 +37,7 @@ import {
     parseCoursePage,
     parseDashboardCourses,
     parseFolderPage,
+    parseSectionTitles,
     type ParsedSection,
 } from "./utils/moodle-parser";
 import { openMoodleFile, type OpenedMoodleFile } from "./utils/moodle-file";
@@ -300,6 +301,11 @@ export class JuniaLearning {
             }
         };
         merge(parseCoursePage(firstPage).sections);
+        // The tiles of the course page are the only place the section names
+        // are written: the per-section pages the loop below fetches carry
+        // none, so their own first heading (the message drawer's) used to name
+        // every section "Messagerie".
+        const titles = parseSectionTitles(firstPage);
 
         // The tiles format renders a single tile: fetch the remaining
         // sections the page advertises as placeholders.
@@ -339,7 +345,10 @@ export class JuniaLearning {
 
         const ordered = [...sections.entries()]
             .sort(([a], [b]) => a - b)
-            .map(([, section]) => section)
+            .map(([index, section]) => ({
+                ...section,
+                name: titles.get(index) || section.name,
+            }))
             .filter(
                 (section) => section.items.length > 0 || section.name !== ""
             );

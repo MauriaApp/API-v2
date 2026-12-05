@@ -81,10 +81,20 @@ export function parseCoursePage(html: string): {
         // plugin folder, so building `/mod/resource_pdf/view.php` from it
         // lands on a 404. The `mod_<name>` class is the fallback, the data
         // attribute only the last resort.
-        for (const match of chunk.matchAll(
-            /<li[^>]*class="[^"]*\bactivity\b[^"]*"[^>]*>/g
-        )) {
+        const activityTags = [
+            ...chunk.matchAll(/<li[^>]*class="[^"]*\bactivity\b[^"]*"[^>]*>/g),
+        ];
+        for (let position = 0; position < activityTags.length; position++) {
+            const match = activityTags[position]!;
             const tag = match[0];
+            // The item's own markup: its `<li>` up to the next activity. Every
+            // name and anchor is read there and nowhere else — scanning the
+            // whole section made each file of a folder carry the name of the
+            // section's first file.
+            const block = chunk.slice(
+                (match.index ?? 0) + tag.length,
+                activityTags[position + 1]?.index ?? chunk.length
+            );
             const id = Number(
                 /id="module-(\d+)"/.exec(tag)?.[1] ??
                     /data-id="(\d+)"/.exec(tag)?.[1]
@@ -99,10 +109,14 @@ export function parseCoursePage(html: string): {
             const title =
                 decodeHtmlEntities(
                     /data-title="([^"]*)"/.exec(tag)?.[1] ?? ""
-                ) || findInstanceName(chunk, id);
+                ) ||
+                decodeHtmlEntities(
+                    /data-activityname="([^"]*)"/.exec(block)?.[1] ?? ""
+                ) ||
+                findInstanceName(block);
             const anchor = new RegExp(
                 `href="([^"]*/mod/(\\w+)/view\\.php\\?id=${id}(?=[&#"])[^"]*)"`
-            ).exec(chunk);
+            ).exec(block);
             const modname =
                 anchor?.[2] ??
                 /\bmod_([a-z][a-z0-9_]*)/.exec(tag)?.[1] ??
@@ -133,7 +147,7 @@ export function parseCoursePage(html: string): {
             if (!Number.isFinite(id) || itemsById.has(id) || seenInChunk.has(id)) {
                 continue;
             }
-            const name = findInstanceName(match[4] ?? "", id);
+            const name = findInstanceName(match[4] ?? "");
             if (!name) continue;
             const item: LearningCourseItem = {
                 id,
@@ -152,7 +166,7 @@ export function parseCoursePage(html: string): {
         const marker = markers[i]!;
         const end =
             i + 1 < markers.length ? markers[i + 1]!.start : html.length;
-        const chunk = html.slice(marker.end, end);
+        const chunk = withoutDrawer(html.slice(marker.end, end));
         const items = collectItems(chunk);
         if (items.length === 0) continue;
         parsed.push({
@@ -172,24 +186,76 @@ export function parseCoursePage(html: string): {
     return { sections: parsed, itemsById };
 }
 
-/** The `instancename` span of a module, addressed by its id when possible. */
-function findInstanceName(chunk: string, id: number): string {
-    const byId = new RegExp(
-        `id="module-${id}"[\\s\\S]{0,4000}?class="instancename"[^>]*>([\\s\\S]*?)<\\/span>`
-    ).exec(chunk);
-    if (byId) {
-        return stripTags(byId[1] ?? "");
-    }
-    const anywhere =
-        /class="instancename"[^>]*>([\s\S]*?)<\/span>/.exec(chunk)?.[1] ?? "";
-    return stripTags(anywhere);
+/** Screen-reader-only text Moodle appends to a name (the activity's type). */
+const HIDDEN_TEXT =
+    /<span[^>]*class="[^"]*\b(?:accesshide|sr-only)\b[^"]*"[^>]*>[\s\S]*?<\/span>/gi;
+
+/** The page's message drawer is appended inside the last section: not content. */
+const MESSAGE_DRAWER = /id="message-drawer[^"]*"/;
+
+function withoutDrawer(html: string): string {
+    const drawer = MESSAGE_DRAWER.exec(html);
+    return drawer ? html.slice(0, drawer.index) : html;
 }
 
-/** Section titles: the first heading of the section block. */
+/** Human-readable text of a markup fragment, screen-reader text dropped. */
+function readableText(html: string): string {
+    return stripTags(html.replace(HIDDEN_TEXT, ""));
+}
+
+/**
+ * The `instancename` of one module. Callers hand over the module's own markup
+ * — never the whole section: falling back to "the first `instancename` of the
+ * section" named every file of a folder after the first one.
+ */
+function findInstanceName(block: string): string {
+    // The screen-reader activity type ("Fichier") is a span *inside* the
+    // `instancename` one: left in place, it is captured with the name and
+    // closes the capture before the module's own `</span>`.
+    const visible = block.replace(HIDDEN_TEXT, "");
+    const match =
+        /class="instancename"[^>]*>([\s\S]*?)<\/span>/.exec(visible)?.[1] ?? "";
+    return stripTags(match);
+}
+
+/** Section title: the block's first heading, skipping screen-reader ones. */
 function parseSectionName(chunk: string): string {
-    const heading =
-        /<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/.exec(chunk)?.[1] ?? "";
-    return stripTags(heading);
+    for (const match of chunk.matchAll(
+        /<h[1-6]([^>]*)>([\s\S]*?)<\/h[1-6]>/g
+    )) {
+        if (/\b(?:accesshide|sr-only)\b/.test(match[1] ?? "")) {
+            continue;
+        }
+        const name = readableText(match[2] ?? "");
+        if (name) {
+            return name;
+        }
+    }
+    return "";
+}
+
+/**
+ * Section titles of a tiles-format course page. The overview tiles carry the
+ * real name of every section (`data-section="N"` on the tile), while the
+ * per-section pages the scraper fetches afterwards carry none — without this
+ * map every section fell back to the first heading of its page, which is the
+ * message drawer's "Messagerie".
+ */
+export function parseSectionTitles(html: string): Map<number, string> {
+    const titles = new Map<number, string>();
+    for (const match of html.matchAll(
+        /<li[^>]*class="[^"]*\btile\b[^"]*"[^>]*data-section="(\d+)"[^>]*>([\s\S]*?)<\/li>/g
+    )) {
+        const index = Number(match[1]);
+        if (!Number.isFinite(index) || titles.has(index)) {
+            continue;
+        }
+        const name = parseSectionName(match[2] ?? "");
+        if (name) {
+            titles.set(index, name);
+        }
+    }
+    return titles;
 }
 
 /**
