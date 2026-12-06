@@ -12,6 +12,7 @@
  */
 
 import type { CalendarEvent } from "./ics";
+import { eventKey } from "./ics";
 
 export type PlanningCacheEntry = {
     events: CalendarEvent[];
@@ -19,6 +20,32 @@ export type PlanningCacheEntry = {
     /** The last successfully built ICS — served as-is when stale. */
     lastGoodIcs: string;
 };
+
+/**
+ * Keeps the past Aurion no longer serves. A scrape only covers
+ * `windowStart` onward, so the events older than that are carried over from
+ * the previous entry; everything inside the window is whatever Aurion just
+ * said, so a cancelled or moved course disappears instead of lingering.
+ * Anything older than `keepFrom` is dropped.
+ */
+export function mergePlanningHistory(
+    previous: readonly CalendarEvent[],
+    fresh: readonly CalendarEvent[],
+    windowStart: number,
+    keepFrom: number
+): CalendarEvent[] {
+    const served = new Set(fresh.map(eventKey));
+    const carried = previous.filter((event) => {
+        const at = Date.parse(event.start);
+        if (!Number.isFinite(at) || at >= windowStart || at < keepFrom) {
+            return false;
+        }
+        return !served.has(eventKey(event));
+    });
+    return [...carried, ...fresh].sort(
+        (a, b) => Date.parse(a.start) - Date.parse(b.start)
+    );
+}
 
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
 

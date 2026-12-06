@@ -157,6 +157,16 @@ function parseTitle(title: string): ParsedTitle {
 }
 
 /**
+ * What makes two events the same one across scrapes: Aurion regenerates its
+ * ids on every schedule load, so a hash of the content is what identifies an
+ * event. Also what dedupes an event carried by our history and re-served by
+ * Aurion.
+ */
+export function eventKey(event: CalendarEvent): string {
+    return `${event.title}|${event.start}|${event.end}`;
+}
+
+/**
  * Stable UID from the event's content. Aurion regenerates its event ids on
  * every schedule load, so its ids cannot identify an event across scrapes —
  * a hash of title + start + end can. A moved or edited event gets a new
@@ -164,10 +174,7 @@ function parseTitle(title: string): ParsedTitle {
  * clients handle as a replacement.
  */
 function eventUid(event: CalendarEvent): string {
-    const hash = createHash("sha1")
-        .update(`${event.title}|${event.start}|${event.end}`)
-        .digest("hex");
-    return `${hash}@mauria.fr`;
+    return `${createHash("sha1").update(eventKey(event)).digest("hex")}@mauria.fr`;
 }
 
 const FEED_HEADERS = [
@@ -178,8 +185,10 @@ const FEED_HEADERS = [
     "METHOD:PUBLISH",
     "X-WR-CALNAME:Mauria",
     "X-WR-TIMEZONE:Europe/Paris",
-    // Refresh hint for calendar apps, not a contract.
-    "X-PUBLISHED-TTL:PT12H",
+    // Refresh hint for calendar apps, not a contract. Kept low on purpose:
+    // the server cache absorbs the polls, and a 12 h hint delayed every new
+    // or moved course by half a day in Google Calendar.
+    "X-PUBLISHED-TTL:PT1H",
 ];
 
 const PARIS_VTIMEZONE = [
