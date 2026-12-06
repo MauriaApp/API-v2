@@ -3,6 +3,7 @@ import Sentry from "@sentry/node";
 import { PalantirPlanningRequest } from "../../../types/palantir";
 import { SessionManager } from "../../aurion/utils/session-manager";
 import { isAdminEmail } from "../utils/admin";
+import { verifyAurionSession } from "../utils/require-session";
 import { fetchGroupLessons } from "../utils/harvester";
 import {
     currentWindow,
@@ -102,6 +103,17 @@ export async function palantirPlanningRoute(fastify: FastifyInstance) {
             const { email, password, kind, id, startTimestamp, endTimestamp } =
                 request.body;
             try {
+                // Every kind is served from the index: without this check a
+                // room or a group planning would be public, and its lesson
+                // titles carry the teacher names the admin-only people search
+                // guards.
+                const refused = await verifyAurionSession(email, password);
+                if (refused) {
+                    return reply
+                        .status(refused.status)
+                        .send({ success: false, error: refused.error });
+                }
+
                 // A teacher is read straight from the index, like a room —
                 // the id is the name the admin-only people search returned.
                 // Admin-only, like that search: the kind sits in the public

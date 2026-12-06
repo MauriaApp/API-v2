@@ -6,6 +6,7 @@ import {
     startLearningLogin,
 } from "../utils/learning-attempts";
 import { getCachedLearningSession } from "../utils/learning-session-cache";
+import { credentialKey } from "../../../utils/credential-key";
 import Sentry from "@sentry/node";
 
 export async function learningLoginRoute(fastify: FastifyInstance) {
@@ -47,9 +48,14 @@ export async function learningLoginRoute(fastify: FastifyInstance) {
         },
         async (request) => {
             const { email, password } = request.body;
-            // A cached Moodle session needs no login at all.
-            if (getCachedLearningSession(email)) {
-                console.log(`[learning] login skipped, session cached (${email})`);
+            // A cached Moodle session needs no login at all — but it is keyed
+            // on the credentials, so a wrong password misses it and falls
+            // through to the real login below.
+            const key = credentialKey(email, password);
+            if (getCachedLearningSession(key)) {
+                console.log(
+                    `[learning] login skipped, session cached (${key.slice(0, 12)})`
+                );
                 return {
                     success: true,
                     data: { attemptId: "", state: "approved", code: null },

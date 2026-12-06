@@ -34,7 +34,7 @@ export async function learningResolveRoute(fastify: FastifyInstance) {
             },
         },
         async (request) =>
-            learningDataRequest(request.body.email, async (learning) => ({
+            learningDataRequest(request.body, async (learning) => ({
                 url: await learning.resolveActivity(request.body.url),
             }))
     );

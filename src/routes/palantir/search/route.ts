@@ -4,6 +4,7 @@ import {
     PalantirSearchRequest,
 } from "../../../types/palantir";
 import { getStatus, search } from "../utils/palantir-index";
+import { verifyAurionSession } from "../utils/require-session";
 import { statusSchema } from "../status/route";
 
 const ALL_KINDS: PalantirEntityKind[] = ["room", "group"];
@@ -77,7 +78,17 @@ export async function palantirSearchRoute(fastify: FastifyInstance) {
                 },
             },
         },
-        async (request) => {
+        async (request, reply) => {
+            const refused = await verifyAurionSession(
+                request.body.email,
+                request.body.password
+            );
+            if (refused) {
+                return reply
+                    .status(refused.status)
+                    .send({ success: false, error: refused.error });
+            }
+
             const { q, kinds, limit } = request.body;
 
             const wanted =

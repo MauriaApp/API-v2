@@ -1,6 +1,7 @@
 /**
- * In-memory cache of authenticated Junia Learning (Moodle) sessions, keyed
- * by email.
+ * In-memory cache of authenticated Junia Learning (Moodle) sessions, keyed by
+ * an HMAC of the credentials (src/utils/credential-key.ts) — never by the
+ * email alone.
  *
  * Logging in to Junia Learning means a full Microsoft OIDC round trip with an
  * interactive A2F validation, which no request can redo transparently — so
@@ -51,13 +52,13 @@ function ttlMs(): number {
 
 const cache = new Map<string, SessionEntry>();
 
-/** The cached entry for `email`, or null. Slides the TTL on hit. */
-export function getCachedLearningSession(email: string): SessionEntry | null {
+/** The cached entry for `key`, or null. Slides the TTL on hit. */
+export function getCachedLearningSession(key: string): SessionEntry | null {
     const now = Date.now();
-    const entry = cache.get(email);
+    const entry = cache.get(key);
     if (!entry || entry.expiresAt <= now) {
         if (entry) {
-            cache.delete(email);
+            cache.delete(key);
         }
         return null;
     }
@@ -66,20 +67,20 @@ export function getCachedLearningSession(email: string): SessionEntry | null {
 }
 
 export function storeLearningSession(
-    email: string,
+    key: string,
     cookieJar: CookieJar,
     moodleState: MoodleState
 ): void {
-    cache.set(email, {
+    cache.set(key, {
         cookieJar,
         moodleState,
         expiresAt: Date.now() + ttlMs(),
     });
 }
 
-export function invalidateLearningSession(email: string): void {
-    cache.delete(email);
-    catalogueCache.delete(email);
+export function invalidateLearningSession(key: string): void {
+    cache.delete(key);
+    catalogueCache.delete(key);
 }
 
 /**
@@ -102,29 +103,29 @@ const catalogueCache = new Map<
     { catalogue: EnrolledCatalogue; expiresAt: number }
 >();
 
-export function getCachedCatalogue(email: string): EnrolledCatalogue | null {
-    const entry = catalogueCache.get(email);
+export function getCachedCatalogue(key: string): EnrolledCatalogue | null {
+    const entry = catalogueCache.get(key);
     if (!entry || entry.expiresAt <= Date.now()) {
-        catalogueCache.delete(email);
+        catalogueCache.delete(key);
         return null;
     }
     return entry.catalogue;
 }
 
 /**
- * Drop the cached enrolments of `email` without touching the Moodle session:
+ * Drop the cached enrolments of `key` without touching the Moodle session:
  * used by a forced refresh (pull-to-refresh) so a new or lost course shows up
  * immediately instead of after the TTL.
  */
-export function invalidateCatalogue(email: string): void {
-    catalogueCache.delete(email);
+export function invalidateCatalogue(key: string): void {
+    catalogueCache.delete(key);
 }
 
 export function storeCatalogue(
-    email: string,
+    key: string,
     catalogue: EnrolledCatalogue
 ): void {
-    catalogueCache.set(email, {
+    catalogueCache.set(key, {
         catalogue,
         expiresAt: Date.now() + ttlMs(),
     });

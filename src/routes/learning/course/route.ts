@@ -56,7 +56,7 @@ export async function learningCourseRoute(fastify: FastifyInstance) {
             },
         },
         async (request) =>
-            learningDataRequest(request.body.email, (learning) =>
+            learningDataRequest(request.body, (learning) =>
                 learning.getCourseContents(request.body.courseId)
             )
     );

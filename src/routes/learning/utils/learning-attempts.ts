@@ -10,6 +10,7 @@
  */
 
 import { randomUUID } from "crypto";
+import { credentialKey } from "../../../utils/credential-key";
 import {
     LearningLoginError,
     MicrosoftLoginFlow,
@@ -34,6 +35,8 @@ export interface LearningLoginAttemptStatus {
 interface Attempt {
     id: string;
     email: string;
+    /** Digest of the credentials: the key its Moodle session is cached under. */
+    key: string;
     flow: MicrosoftLoginFlow;
     code: string | null;
     state: LearningLoginAttemptState;
@@ -78,6 +81,7 @@ export async function startLearningLogin(
     const attempt: Attempt = {
         id: randomUUID(),
         email,
+        key: credentialKey(email, password),
         flow,
         code: null,
         state: "pending",
@@ -89,7 +93,7 @@ export async function startLearningLogin(
         const { mfaCode, moodleState } = await flow.begin(email, password);
         if (mfaCode === null && moodleState) {
             // No A2F: the login completed on its own.
-            storeLearningSession(email, flow.cookieJar, moodleState);
+            storeLearningSession(attempt.key, flow.cookieJar, moodleState);
             attempt.state = "approved";
             attempts.set(attempt.id, attempt);
             return { attemptId: attempt.id, state: "approved", code: null, error: null };
@@ -147,7 +151,7 @@ export async function pollLearningLogin(
             };
         }
         const moodleState = await attempt.flow.complete();
-        storeLearningSession(attempt.email, attempt.flow.cookieJar, moodleState);
+        storeLearningSession(attempt.key, attempt.flow.cookieJar, moodleState);
         attempt.state = "approved";
         return { state: "approved", code: attempt.code, error: null };
     } catch (error) {

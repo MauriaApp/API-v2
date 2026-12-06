@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { LearningCategoriesRequest } from "../../../types/learning";
 import { learningDataRequest } from "../courses/route";
 import { invalidateCatalogue } from "../utils/learning-session-cache";
+import { credentialKey } from "../../../utils/credential-key";
 
 export async function learningCategoriesRoute(fastify: FastifyInstance) {
     /**
@@ -65,9 +66,11 @@ export async function learningCategoriesRoute(fastify: FastifyInstance) {
         },
         async (request) => {
             if (request.body.refresh) {
-                invalidateCatalogue(request.body.email);
+                invalidateCatalogue(
+                    credentialKey(request.body.email, request.body.password)
+                );
             }
-            return learningDataRequest(request.body.email, (learning) =>
+            return learningDataRequest(request.body, (learning) =>
                 learning.getCategory(request.body.categoryId)
             );
         }

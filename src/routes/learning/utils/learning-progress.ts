@@ -1,8 +1,9 @@
 /**
  * Progress of the slow Junia Learning scrapes (enrolment catalogue, course
  * sections), polled by the Webapp while its own request is in flight through
- * GET /learning/progress. Purely advisory: one entry per email, last writer
- * wins, gone when the flow ends — never persisted, never a failure.
+ * POST /learning/progress. Purely advisory: one entry per session key (an HMAC
+ * of the credentials, see src/utils/credential-key.ts), last writer wins, gone
+ * when the flow ends — never persisted, never a failure.
  */
 
 export type LearningProgressPhase = "catalogue" | "course";
@@ -16,26 +17,26 @@ export interface LearningProgressEntry {
 const progress = new Map<string, LearningProgressEntry>();
 
 export function setLearningProgress(
-    email: string,
+    key: string,
     entry: LearningProgressEntry
 ): void {
-    progress.set(email, entry);
+    progress.set(key, entry);
 }
 
 /** One unit of work finished (a course page, a course section). */
-export function bumpLearningProgress(email: string): void {
-    const entry = progress.get(email);
+export function bumpLearningProgress(key: string): void {
+    const entry = progress.get(key);
     if (entry) {
         entry.done += 1;
     }
 }
 
 export function getLearningProgress(
-    email: string
+    key: string
 ): LearningProgressEntry | null {
-    return progress.get(email) ?? null;
+    return progress.get(key) ?? null;
 }
 
-export function clearLearningProgress(email: string): void {
-    progress.delete(email);
+export function clearLearningProgress(key: string): void {
+    progress.delete(key);
 }

@@ -10,6 +10,7 @@ import {
     invalidateLearningSession,
 } from "../utils/learning-session-cache";
 import { withLearningSession } from "../learning";
+import { credentialKey } from "../../../utils/credential-key";
 import {
     contentDisposition,
     openMoodleFile,
@@ -65,8 +66,9 @@ export async function learningDownloadRoute(fastify: FastifyInstance) {
             },
         },
         async (request) => {
-            const { email, url } = request.body;
-            if (!getCachedLearningSession(email)) {
+            const { email, password, url } = request.body;
+            const key = credentialKey(email, password);
+            if (!getCachedLearningSession(key)) {
                 return { success: false, error: "learningLoginRequired" };
             }
             if (!JUNIA_FILE_URL.test(url)) {
@@ -74,7 +76,7 @@ export async function learningDownloadRoute(fastify: FastifyInstance) {
             }
             return {
                 success: true,
-                data: { token: createLearningDownloadToken({ email, url }) },
+                data: { token: createLearningDownloadToken({ sessionKey: key, url }) },
             };
         }
     );
@@ -100,15 +102,16 @@ export async function learningDownloadRoute(fastify: FastifyInstance) {
             },
         },
         async (request, reply) => {
-            const { email, url } = request.body;
+            const { email, password, url } = request.body;
             if (!JUNIA_FILE_URL.test(url)) {
                 return reply
                     .status(400)
                     .send({ success: false, error: "URL Junia Learning invalide" });
             }
             try {
-                const result = await withLearningSession(email, (learning) =>
-                    learning.openFile(url)
+                const result = await withLearningSession(
+                    credentialKey(email, password),
+                    (learning) => learning.openFile(url)
                 );
                 if (!result.ok) {
                     return reply.send({ success: false, error: result.error });
@@ -146,7 +149,7 @@ export async function learningDownloadRoute(fastify: FastifyInstance) {
             },
         },
         async (request, reply) => {
-            let payload: { email: string; url: string };
+            let payload: { sessionKey: string; url: string };
             try {
                 payload = readLearningDownloadToken(request.query.token);
             } catch (error) {
@@ -154,7 +157,7 @@ export async function learningDownloadRoute(fastify: FastifyInstance) {
                     .status(400)
                     .send({ success: false, error: (error as Error).message });
             }
-            const session = getCachedLearningSession(payload.email);
+            const session = getCachedLearningSession(payload.sessionKey);
             if (!session) {
                 return reply.status(401).send({
                     success: false,
@@ -167,7 +170,7 @@ export async function learningDownloadRoute(fastify: FastifyInstance) {
                 return sendFile(reply, file);
             } catch (error) {
                 if (error instanceof LearningLoginRequiredError) {
-                    invalidateLearningSession(payload.email);
+                    invalidateLearningSession(payload.sessionKey);
                     return reply.status(401).send({
                         success: false,
                         error:

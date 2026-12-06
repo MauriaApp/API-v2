@@ -55,25 +55,29 @@ export class JuniaLearning {
     private client: Got;
     private cookieJar: CookieJar;
     private moodleState: MoodleState;
-    private email: string;
+    /**
+     * Cache key of the session: an HMAC of the credentials, never the email
+     * alone (see src/utils/credential-key.ts).
+     */
+    private sessionKey: string;
 
     private constructor() {
         this.client = undefined as unknown as Got;
         this.cookieJar = undefined as unknown as CookieJar;
         this.moodleState = undefined as unknown as MoodleState;
-        this.email = "";
+        this.sessionKey = "";
     }
 
     static fromSession(
         cookieJar: CookieJar,
         moodleState: MoodleState,
-        email: string
+        sessionKey: string
     ): JuniaLearning {
         const instance = new JuniaLearning();
         instance.client = createLearningClient(cookieJar);
         instance.cookieJar = cookieJar;
         instance.moodleState = moodleState;
-        instance.email = email;
+        instance.sessionKey = sessionKey;
         return instance;
     }
 
@@ -162,7 +166,7 @@ export class JuniaLearning {
      * computed without crawling 2 800 pages.
      */
     private async getEnrolledCatalogue(): Promise<EnrolledCatalogue | null> {
-        const cached = getCachedCatalogue(this.email);
+        const cached = getCachedCatalogue(this.sessionKey);
         if (cached) {
             return cached;
         }
@@ -173,7 +177,7 @@ export class JuniaLearning {
             }
             // One progress unit per course page, polled by the Webapp while
             // the categories request is in flight.
-            setLearningProgress(this.email, {
+            setLearningProgress(this.sessionKey, {
                 phase: "catalogue",
                 done: 0,
                 total: courses.length,
@@ -217,13 +221,13 @@ export class JuniaLearning {
                     relevantIds: [...new Set(chains.flat())],
                     courseIds: courses.map((course) => course.id),
                 };
-                storeCatalogue(this.email, catalogue);
+                storeCatalogue(this.sessionKey, catalogue);
                 console.log(
                     `[learning] enrolled catalogue: root from ${catalogue.rootParentId ?? "catalogue"}, ${catalogue.relevantIds.length} categories on paths, ${catalogue.courseIds.length} courses`
                 );
                 return catalogue;
             } finally {
-                clearLearningProgress(this.email);
+                clearLearningProgress(this.sessionKey);
             }
         } catch (error) {
             if (error instanceof LearningLoginRequiredError) {
@@ -269,7 +273,7 @@ export class JuniaLearning {
                     `[learning] could not read the category of course ${courseId}`
                 );
             }
-            bumpLearningProgress(this.email);
+            bumpLearningProgress(this.sessionKey);
             await worker();
         };
         await Promise.all(
@@ -319,7 +323,7 @@ export class JuniaLearning {
         if (pending.length > 0) {
             // One progress unit per section, polled by the Webapp while the
             // course request is in flight.
-            setLearningProgress(this.email, {
+            setLearningProgress(this.sessionKey, {
                 phase: "course",
                 done: 0,
                 total: pending.length,
@@ -341,10 +345,10 @@ export class JuniaLearning {
                         `[learning] section ${index} of course ${courseId} unavailable`
                     );
                 }
-                bumpLearningProgress(this.email);
+                bumpLearningProgress(this.sessionKey);
             }
         } finally {
-            clearLearningProgress(this.email);
+            clearLearningProgress(this.sessionKey);
         }
 
         const ordered = [...sections.entries()]
@@ -569,19 +573,19 @@ function filterCatalogue(
 }
 
 /**
- * Run a data flow against the cached Moodle session for `email`. Unlike the
+ * Run a data flow against the cached Moodle session for `key`. Unlike the
  * Aurion SessionManager there is no transparent re-login: logging in again
  * requires the interactive A2F, so a missing (or stale, invalidated) session
  * surfaces as `learningLoginRequired` and the Webapp opens the A2F modal.
  */
 export async function withLearningSession<T>(
-    email: string,
+    key: string,
     flow: (learning: JuniaLearning) => Promise<T>
 ): Promise<
     | { ok: true; data: T }
     | { ok: false; error: "learningLoginRequired" }
 > {
-    const session = getCachedLearningSession(email);
+    const session = getCachedLearningSession(key);
     if (!session) {
         return { ok: false, error: "learningLoginRequired" };
     }
@@ -589,15 +593,15 @@ export async function withLearningSession<T>(
         const learning = JuniaLearning.fromSession(
             session.cookieJar,
             session.moodleState,
-            email
+            key
         );
         return { ok: true, data: await flow(learning) };
     } catch (error) {
         if (error instanceof LearningLoginRequiredError) {
             console.warn(
-                `[learning] stale Moodle session (${email}), login required`
+                `[learning] stale Moodle session (${key.slice(0, 12)}), login required`
             );
-            invalidateLearningSession(email);
+            invalidateLearningSession(key);
             return { ok: false, error: "learningLoginRequired" };
         }
         throw error;

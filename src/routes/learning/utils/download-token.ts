@@ -6,17 +6,18 @@ import crypto from "crypto";
  * hands the resulting GET URL to the browser, which downloads natively
  * (mobile WebViews drop blob downloads).
  *
- * The payload deliberately carries no credentials — only the Moodle file
- * URL and the email whose cached session must serve it. A Fly machine
- * without that session answers "session expired" and the user relaunches
- * the download from the app, which is cheap: the token lives two minutes.
+ * The payload deliberately carries no credentials — only the Moodle file URL
+ * and the session key (an HMAC of the credentials, see credential-key.ts) of
+ * the student whose cached session must serve it. A Fly machine without that
+ * session answers "session expired" and the user relaunches the download from
+ * the app, which is cheap: the token lives two minutes.
  */
 
 const TOKEN_TTL_MS = 2 * 60 * 1000;
 const KEY_SALT = "mauria-learning-download";
 
 export interface LearningDownloadTokenPayload {
-    email: string;
+    sessionKey: string;
     url: string;
 }
 
