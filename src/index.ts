@@ -24,7 +24,13 @@ import fastifyCors from "@fastify/cors";
 const port = process.env.PORT || 8080;
 const host = process.env.HOST || "0.0.0.0";
 
-const app = Fastify({ logger: false });
+// The calendar subscription blobs (base64url of an encrypted payload) run
+// well past find-my-way's default 100-char param limit — without this the
+// GET /aurion/calendar/:blob route silently 404s on real URLs.
+const app = Fastify({
+    logger: false,
+    routerOptions: { maxParamLength: 500 },
+});
 
 Sentry.setupFastifyErrorHandler(app as any);
 

@@ -17,6 +17,20 @@ import {
 
 const BASE_URL = "https://aurion.junia.com";
 
+/**
+ * Aurion answered with its explicit wrong-credentials error page ("Login ou
+ * mot de passe invalide."). This is the only certain sign that the
+ * credentials themselves are bad — every other login failure (timeout,
+ * 5xx, firewall page, Aurion down) stays ambiguous and must not be
+ * reported as invalid credentials.
+ */
+export class AurionAuthError extends Error {
+    constructor() {
+        super("Identifiants Aurion invalides");
+        this.name = "AurionAuthError";
+    }
+}
+
 export type LoginOptions = {
     /**
      * Always log in for real even when a cached session exists, and refresh
@@ -231,6 +245,13 @@ export class SessionManager {
         });
 
         if (response.statusCode !== 302) {
+            if (
+                response.statusCode === 200 &&
+                typeof response.body === "string" &&
+                response.body.includes("Login ou mot de passe invalide")
+            ) {
+                throw new AurionAuthError();
+            }
             throw new Error(`Login échoué, code HTTP ${response.statusCode}`);
         }
 
