@@ -38,7 +38,7 @@ export async function learningFolderRoute(fastify: FastifyInstance) {
             },
         },
         async (request) =>
-            learningDataRequest(request.body.email, (learning) =>
+            learningDataRequest(request.body, (learning) =>
                 learning.getFolderContents(request.body.url)
             )
     );

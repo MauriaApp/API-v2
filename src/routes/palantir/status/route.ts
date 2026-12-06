@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { IdRequest } from "../../../types/aurion";
 import { getStatus } from "../utils/palantir-index";
+import { verifyAurionSession } from "../utils/require-session";
 
 /** Shared by the three Palantir routes so the client always gets the progress. */
 export const statusSchema = {
@@ -70,7 +71,16 @@ export async function palantirStatusRoute(fastify: FastifyInstance) {
                 },
             },
         },
-        async (request) => {
+        async (request, reply) => {
+            const refused = await verifyAurionSession(
+                request.body.email,
+                request.body.password
+            );
+            if (refused) {
+                return reply
+                    .status(refused.status)
+                    .send({ success: false, error: refused.error });
+            }
             return { success: true, data: getStatus() };
         }
     );
