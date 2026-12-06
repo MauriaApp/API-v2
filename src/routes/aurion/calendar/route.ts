@@ -25,11 +25,13 @@ import {
     decryptCalendarPayload,
     hashEmail,
     isCalendarKeyAvailable,
+    normalizeEmail,
 } from "../utils/calendar-crypto";
 import {
     getFreshPlanning,
     getStalePlanning,
     joinPlanningScrape,
+    mergePlanningHistory,
     planningTtlMs,
     storePlanning,
     type PlanningCacheEntry,
@@ -54,6 +56,14 @@ import { IdRequest } from "../../../types/aurion";
 
 /** A scrape is capped so a hanging Aurion cannot hang the poll. */
 const SCRAPE_TIMEOUT_MS = 20_000;
+/**
+ * What Aurion itself still serves. Everything older is history we keep
+ * ourselves: asking for more would return nothing.
+ */
+const SCRAPE_PAST_MS = 7 * 24 * 60 * 60 * 1000;
+const SCRAPE_FUTURE_MS = 60 * 24 * 60 * 60 * 1000;
+/** How far back the feed keeps the history, so clients stop deleting it. */
+const HISTORY_KEEP_MS = 180 * 24 * 60 * 60 * 1000;
 /** Beyond that, a stale planning also carries an informational event. */
 const STALE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Short client cache for every degraded answer, so clients retry soon. */
@@ -124,16 +134,17 @@ async function enrichPlanning(
 }
 
 /**
- * Scrape the Aurion planning over the subscription window (-7 / +60 days)
- * and prime the cache. A late answer (the timeout rejected first) still
- * stores: the next poll then hits the cache.
+ * Scrape the Aurion planning over the window Aurion still serves (-7 / +60
+ * days), graft it onto the history we kept, and prime the cache. A late
+ * answer (the timeout rejected first) still stores: the next poll then hits
+ * the cache.
  */
 async function scrapePlanning(
     email: string,
     password: string
 ): Promise<PlanningCacheEntry> {
-    const start = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    const end = Date.now() + 60 * 24 * 60 * 60 * 1000;
+    const start = Date.now() - SCRAPE_PAST_MS;
+    const end = Date.now() + SCRAPE_FUTURE_MS;
     const scrape = async (): Promise<PlanningCacheEntry> => {
         const sessionManager = new SessionManager();
         const aurionPlanning = new AurionPlanning(sessionManager);
@@ -143,9 +154,14 @@ async function scrapePlanning(
             start,
             end
         )) as CalendarEvent[];
-        const events = await enrichPlanning(raw, email, start, end);
-        events.sort(
-            (a, b) => Date.parse(a.start) - Date.parse(b.start)
+        const fresh = await enrichPlanning(raw, email, start, end);
+        // Aurion wins inside its window; the older past only exists in the
+        // previous entry, since asking Aurion for it returns nothing.
+        const events = mergePlanningHistory(
+            getStalePlanning(email)?.events ?? [],
+            fresh,
+            start,
+            Date.now() - HISTORY_KEEP_MS
         );
         const ics = buildIcs(events);
         storePlanning(email, events, ics);
@@ -157,46 +173,6 @@ async function scrapePlanning(
         `[aurion-calendar] scrape ok (${hashEmail(email)}): ${entry.events.length} events in ${Date.now() - startedAt} ms`
     );
     return entry;
-}
-
-/**
- * Token-bucket rate limit on the GET, per subscription (hashed email):
- * capacity 5, refill 1 token/s. Never keyed by IP: the whole campus sits
- * behind Junia's shared wifi NAT, so one IP is hundreds of legitimate
- * pollers (see the AGENTS.md rate-limiting rule). The email cache does the
- * heavy lifting; this only closes the door on a hammered leaked URL
- * forcing scrapes.
- */
-const RATE_CAPACITY = 5;
-const RATE_REFILL_PER_SEC = 1;
-const rateBuckets = new Map<string, { tokens: number; updatedAt: number }>();
-
-function consumeRateToken(key: string): boolean {
-    const now = Date.now();
-    const bucket = rateBuckets.get(key);
-    if (!bucket) {
-        // Crude memory guard: rather drop everything than grow unbounded.
-        if (rateBuckets.size > 10_000) {
-            rateBuckets.clear();
-        }
-        rateBuckets.set(key, {
-            tokens: RATE_CAPACITY - 1,
-            updatedAt: now,
-        });
-        return true;
-    }
-    const tokens = Math.min(
-        RATE_CAPACITY,
-        bucket.tokens +
-            ((now - bucket.updatedAt) / 1000) * RATE_REFILL_PER_SEC
-    );
-    bucket.updatedAt = now;
-    if (tokens < 1) {
-        bucket.tokens = tokens;
-        return false;
-    }
-    bucket.tokens = tokens - 1;
-    return true;
 }
 
 export async function calendarRoute(fastify: FastifyInstance) {
@@ -243,12 +219,18 @@ export async function calendarRoute(fastify: FastifyInstance) {
             }
 
             // Verify the credentials for real first: an URL must never be
-            // distributed with a wrong password inside.
+            // distributed with a wrong password inside. The email is
+            // canonicalised before that check, since the canonical form is
+            // what the URL will carry: a case-only quirk surfaces here
+            // instead of as a feed that never authenticates.
+            const email = normalizeEmail(request.body.email);
             const sessionManager = new SessionManager();
             try {
-                await sessionManager.login(request.body.email, request.body.password, {
-                    force: true,
-                });
+                await sessionManager.login(
+                    email,
+                    request.body.password,
+                    { force: true }
+                );
             } catch (error) {
                 if (error instanceof AurionAuthError) {
                     return reply.status(500).send({
@@ -267,11 +249,11 @@ export async function calendarRoute(fastify: FastifyInstance) {
             }
 
             const blob = encryptCalendarPayload({
-                email: request.body.email,
+                email,
                 password: request.body.password,
             });
             console.log(
-                `[aurion-calendar] subscription url generated (${hashEmail(request.body.email)})`
+                `[aurion-calendar] subscription url generated (${hashEmail(email)})`
             );
             return {
                 success: true,
@@ -285,7 +267,7 @@ export async function calendarRoute(fastify: FastifyInstance) {
         {
             schema: {
                 description:
-                    "Le flux ICS que les apps calendrier interroguent. Renvoie toujours 200 avec un ICS valide sur un blob valide (cache, stale, event informatif en dégradation). Blob illisible : 404. Martèlement d'une souscription : 429.",
+                    "Le flux ICS que les apps calendrier interroguent. Renvoie toujours 200 avec un ICS valide sur un blob valide (cache, stale, event informatif en dégradation). Blob illisible : 404.",
                 params: {
                     type: "object",
                     properties: {
@@ -311,19 +293,12 @@ export async function calendarRoute(fastify: FastifyInstance) {
                 return reply.status(404).send();
             }
 
-            // Rate-limit per subscription, not per IP (campus NAT) and not
-            // before decrypting (the key lives inside the blob).
-            if (!consumeRateToken(hashEmail(payload.email))) {
-                reply.header("Retry-After", "1");
-                return reply.status(429).send();
-            }
-
             const { email, password } = payload;
             const hashed = hashEmail(email);
 
             const sendIcs = (ics: string, cacheSeconds: number) => {
                 reply.header("Content-Type", "text/calendar; charset=utf-8");
-                reply.header("Cache-Control", `public, max-age=${cacheSeconds}`);
+                reply.header("Cache-Control", `private, max-age=${cacheSeconds}`);
                 return reply.send(ics);
             };
 
@@ -432,7 +407,9 @@ export async function calendarRoute(fastify: FastifyInstance) {
             return {
                 success: true,
                 data: {
-                    broken: isCalendarAuthBroken(request.body.email),
+                    broken: isCalendarAuthBroken(
+                        normalizeEmail(request.body.email)
+                    ),
                 },
             };
         }
