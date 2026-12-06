@@ -58,7 +58,7 @@ const SHORT_CACHE_SECONDS = 15 * 60;
 const CALENDAR_BASE_URL =
     process.env.CALENDAR_BASE_URL ?? "https://mauria-api.fly.dev";
 
-const PASSWORD_CHANGED_EVENT =
+const REGENERATE_LINK_EVENT =
     "Mauria : ton mot de passe Aurion a changé, régénère ton lien de synchro dans l'app";
 const PLANNING_UNAVAILABLE_EVENT =
     "Mauria : planning temporairement indisponible";
@@ -311,7 +311,7 @@ export async function calendarRoute(fastify: FastifyInstance) {
                         tags: { calendar: "auth-failure" },
                     });
                     return sendIcs(
-                        buildMessageIcs(PASSWORD_CHANGED_EVENT),
+                        buildMessageIcs(REGENERATE_LINK_EVENT),
                         SHORT_CACHE_SECONDS
                     );
                 }
