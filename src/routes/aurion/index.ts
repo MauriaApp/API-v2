@@ -5,6 +5,7 @@ import { eventDetailsRoute } from "./planning/event-details-route";
 import { absencesRoute } from "./absences/route";
 import { documentsRoute } from "./documents/route";
 import { warmRoute } from "./warm/route";
+import { calendarRoute } from "./calendar/route";
 
 export default {
     loginRoute,
@@ -14,4 +15,5 @@ export default {
     absencesRoute,
     documentsRoute,
     warmRoute,
+    calendarRoute,
 };
