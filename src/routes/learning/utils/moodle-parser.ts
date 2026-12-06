@@ -285,7 +285,7 @@ function markupToText(html: string): string {
         .replace(/<li\b[^>]*>/gi, "\n• ")
         .replace(/<\/li>/gi, "")
         .replace(BLOCK_BOUNDARY, "\n");
-    const text = decodeHtmlEntities(lines.replace(/<[^>]*>/g, ""))
+    const text = decodeHtmlEntities(stripMarkup(lines))
         .replace(/[ \t\u00a0]+/g, " ")
         .replace(/ *\n */g, "\n");
     return (
@@ -298,6 +298,22 @@ function markupToText(html: string): string {
             .replace(/\n{3,}/g, "\n\n")
             .trim()
     );
+}
+
+/**
+ * Every tag of a fragment, gone for good. The strip repeats until the string
+ * stops changing — removing one tag can glue its neighbours into a new one
+ * (`<<script>script>` keeps a `<script>` after a single pass) — then the angle
+ * brackets left over go too: what comes back is text, never markup.
+ */
+function stripMarkup(html: string): string {
+    let text = html;
+    let previous: string;
+    do {
+        previous = text;
+        text = text.replace(/<[^>]*>/g, "");
+    } while (text !== previous);
+    return text.replace(/[<>]/g, "");
 }
 
 /**
