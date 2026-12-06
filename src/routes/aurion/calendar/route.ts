@@ -160,23 +160,26 @@ async function scrapePlanning(
 }
 
 /**
- * Token-bucket rate limit on the GET, per IP: capacity 5, refill 1 token/s.
- * The email cache does the heavy lifting; this only closes the door on a
- * hammered leaked URL forcing scrapes.
+ * Token-bucket rate limit on the GET, per subscription (hashed email):
+ * capacity 5, refill 1 token/s. Never keyed by IP: the whole campus sits
+ * behind Junia's shared wifi NAT, so one IP is hundreds of legitimate
+ * pollers (see the AGENTS.md rate-limiting rule). The email cache does the
+ * heavy lifting; this only closes the door on a hammered leaked URL
+ * forcing scrapes.
  */
 const RATE_CAPACITY = 5;
 const RATE_REFILL_PER_SEC = 1;
 const rateBuckets = new Map<string, { tokens: number; updatedAt: number }>();
 
-function consumeRateToken(ip: string): boolean {
+function consumeRateToken(key: string): boolean {
     const now = Date.now();
-    const bucket = rateBuckets.get(ip);
+    const bucket = rateBuckets.get(key);
     if (!bucket) {
         // Crude memory guard: rather drop everything than grow unbounded.
         if (rateBuckets.size > 10_000) {
             rateBuckets.clear();
         }
-        rateBuckets.set(ip, {
+        rateBuckets.set(key, {
             tokens: RATE_CAPACITY - 1,
             updatedAt: now,
         });
@@ -282,7 +285,7 @@ export async function calendarRoute(fastify: FastifyInstance) {
         {
             schema: {
                 description:
-                    "Le flux ICS que les apps calendrier interroguent. Renvoie toujours 200 avec un ICS valide sur un blob valide (cache, stale, event informatif en dégradation). Blob illisible : 404. Martèlement : 429.",
+                    "Le flux ICS que les apps calendrier interroguent. Renvoie toujours 200 avec un ICS valide sur un blob valide (cache, stale, event informatif en dégradation). Blob illisible : 404. Martèlement d'une souscription : 429.",
                 params: {
                     type: "object",
                     properties: {
@@ -296,11 +299,6 @@ export async function calendarRoute(fastify: FastifyInstance) {
             },
         },
         async (request, reply) => {
-            if (!consumeRateToken(request.ip)) {
-                reply.header("Retry-After", "1");
-                return reply.status(429).send();
-            }
-
             const blob = request.params.blob.replace(/\.ics$/, "");
             let payload;
             try {
@@ -311,6 +309,13 @@ export async function calendarRoute(fastify: FastifyInstance) {
                 }
                 // Corrupted or very old URL: nothing to salvage, stay silent.
                 return reply.status(404).send();
+            }
+
+            // Rate-limit per subscription, not per IP (campus NAT) and not
+            // before decrypting (the key lives inside the blob).
+            if (!consumeRateToken(hashEmail(payload.email))) {
+                reply.header("Retry-After", "1");
+                return reply.status(429).send();
             }
 
             const { email, password } = payload;
