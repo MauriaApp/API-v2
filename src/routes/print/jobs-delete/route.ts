@@ -41,11 +41,11 @@ export async function jobsDeleteRoute(fastify: FastifyInstance) {
             const printClient = new PrintClient(sessionManager);
 
             try {
-                await sessionManager.login(
+                await sessionManager.run(
                     request.body.email,
-                    request.body.password
+                    request.body.password,
+                    () => printClient.deleteJobs(request.body.ids)
                 );
-                await printClient.deleteJobs(request.body.ids);
                 return { success: true };
             } catch (error) {
                 Sentry.captureException(error);

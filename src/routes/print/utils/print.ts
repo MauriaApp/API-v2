@@ -154,6 +154,12 @@ export class PrintClient {
         if (response.statusCode !== 200) {
             throw new Error(`Page ${path} inaccessible (${response.statusCode})`);
         }
+        // An expired session gets the login page with a 200 status: without
+        // this guard the job list and the balance would parse as empty/zero
+        // instead of failing (and being retried with a fresh login).
+        if (response.body.includes('id="login-form"')) {
+            throw new Error(`Session d'impression expirée (${path})`);
+        }
         return response.body;
     }
 
