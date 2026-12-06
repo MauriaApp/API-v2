@@ -117,23 +117,46 @@ export function parseCoursePage(html: string): {
             const anchor = new RegExp(
                 `href="([^"]*/mod/(\\w+)/view\\.php\\?id=${id}(?=[&#"])[^"]*)"`
             ).exec(block);
+            // `modtype_<name>` carries the module type in the course formats
+            // that render activities without a link (labels: `modtype_label`).
             const modname =
                 anchor?.[2] ??
+                /\bmodtype_([a-z][a-z0-9_]*)/.exec(tag)?.[1] ??
                 /\bmod_([a-z][a-z0-9_]*)/.exec(tag)?.[1] ??
                 /data-modtype="([^"]+)"/.exec(tag)?.[1] ??
                 "";
             if (!modname) continue;
-            const rawUrl = anchor
-                ? decodeHtmlEntities(anchor[1] ?? "")
-                : `https://junia-learning.com/mod/${modname}/view.php?id=${id}`;
+            const type = moduleType(modname);
+            const isLabel = type === "label";
+            // A label has no page of its own: it is the text Moodle renders
+            // inline, so it carries no URL at all.
+            const rawUrl = isLabel
+                ? ""
+                : anchor
+                  ? decodeHtmlEntities(anchor[1] ?? "")
+                  : `https://junia-learning.com/mod/${modname}/view.php?id=${id}`;
             const item: LearningCourseItem = {
                 id,
                 name: title,
-                type: moduleType(modname),
+                type,
                 url: rawUrl.startsWith("/")
                     ? `https://junia-learning.com${rawUrl}`
                     : rawUrl,
             };
+            if (isLabel) {
+                const text = labelText(block);
+                if (text) {
+                    item.text = text;
+                }
+                // Image-only labels have no text to show: the activity name
+                // is all that is left, and an unnamed empty label is noise.
+                if (!item.name) {
+                    item.name = text.split("\n")[0]?.slice(0, 120) ?? "";
+                }
+                if (!item.name) {
+                    continue;
+                }
+            }
             itemsById.set(id, item);
             seenInChunk.add(id);
             items.push(item);
@@ -201,6 +224,96 @@ function withoutDrawer(html: string): string {
 /** Human-readable text of a markup fragment, screen-reader text dropped. */
 function readableText(html: string): string {
     return stripTags(html.replace(HIDDEN_TEXT, ""));
+}
+
+/** Block-level markup that separates paragraphs, list items and headings. */
+const BLOCK_BOUNDARY =
+    /<\/?(?:p|div|ul|ol|dl|dt|dd|h[1-6]|tr|table|blockquote|pre|section)\b[^>]*>/gi;
+
+/**
+ * The text of a label. A label has no page and no clickable name: Moodle
+ * renders its HTML inline, in the activity block's `activity-altcontent`
+ * wrapper. Everything else in the block (completion button, bulk selection)
+ * is chrome, so only that wrapper is read.
+ */
+function labelText(block: string): string {
+    const opening =
+        /<div[^>]*class="[^"]*\bactivity-altcontent\b[^"]*"[^>]*>/i.exec(block);
+    if (!opening) {
+        return "";
+    }
+    return markupToText(divInner(block, opening.index));
+}
+
+/** Inner HTML of the `<div>` whose opening tag starts at `start`. */
+function divInner(html: string, start: number): string {
+    const tags = /<div\b[^>]*>|<\/div>/gi;
+    tags.lastIndex = start;
+    let depth = 0;
+    let innerStart = start;
+    for (let match = tags.exec(html); match; match = tags.exec(html)) {
+        if (match[0].startsWith("</")) {
+            depth--;
+            if (depth <= 0) {
+                return html.slice(innerStart, match.index);
+            }
+        } else {
+            if (depth === 0) {
+                innerStart = match.index + match[0].length;
+            }
+            depth++;
+        }
+    }
+    return html.slice(innerStart);
+}
+
+/**
+ * Readable text of a content fragment: one line per paragraph, list item and
+ * heading, bullets kept as "•". Tags are stripped before entities are
+ * decoded, so a literal `<` written by the author stays a `<`.
+ */
+function markupToText(html: string): string {
+    const lines = html
+        .replace(HIDDEN_TEXT, "")
+        // Markup indentation is not text: flattening it first keeps a
+        // paragraph or a bullet from opening with the source's line breaks.
+        .replace(/\s+/g, " ")
+        .replace(/<br\s*\/?>/gi, "\n")
+        // A bullet starts its own line; the closing tag adds nothing, so
+        // consecutive items stay on consecutive lines instead of a blank line
+        // apart.
+        .replace(/<li\b[^>]*>/gi, "\n• ")
+        .replace(/<\/li>/gi, "")
+        .replace(BLOCK_BOUNDARY, "\n");
+    const text = decodeHtmlEntities(stripMarkup(lines))
+        .replace(/[ \t\u00a0]+/g, " ")
+        .replace(/ *\n */g, "\n");
+    return (
+        text
+            .split("\n")
+            // Moodle wraps a sub-list in an empty `<li>` (the indentation
+            // trick of the editor): its bullet would stand alone on a line.
+            .filter((line) => line.trim() !== "•")
+            .join("\n")
+            .replace(/\n{3,}/g, "\n\n")
+            .trim()
+    );
+}
+
+/**
+ * Every tag of a fragment, gone for good. The strip repeats until the string
+ * stops changing — removing one tag can glue its neighbours into a new one
+ * (`<<script>script>` keeps a `<script>` after a single pass) — then the angle
+ * brackets left over go too: what comes back is text, never markup.
+ */
+function stripMarkup(html: string): string {
+    let text = html;
+    let previous: string;
+    do {
+        previous = text;
+        text = text.replace(/<[^>]*>/g, "");
+    } while (text !== previous);
+    return text.replace(/[<>]/g, "");
 }
 
 /**

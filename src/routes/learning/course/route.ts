@@ -41,6 +41,7 @@ export async function learningCourseRoute(fastify: FastifyInstance) {
                                                             name: { type: "string" },
                                                             type: { type: "string" },
                                                             url: { type: "string" },
+                                                            text: { type: "string" },
                                                         },
                                                     },
                                                 },

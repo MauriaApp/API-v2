@@ -81,7 +81,13 @@ export interface LearningCourseItem {
      * modname (page, url, assign, quiz, ...) for everything else.
      */
     type: string;
+    /** Empty for a label: it is text, not a page. */
     url: string;
+    /**
+     * Text of a label ("label" type), one line per paragraph and "•" bullets.
+     * Absent on every other activity, which has a page of its own.
+     */
+    text?: string;
 }
 
 export interface LearningCourseSection {
