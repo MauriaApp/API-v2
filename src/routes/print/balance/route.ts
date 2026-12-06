@@ -47,11 +47,11 @@ export async function balanceRoute(fastify: FastifyInstance) {
             const printClient = new PrintClient(sessionManager);
 
             try {
-                await sessionManager.login(
+                const balance = await sessionManager.run(
                     request.body.email,
-                    request.body.password
+                    request.body.password,
+                    () => printClient.getBalance()
                 );
-                const balance = await printClient.getBalance();
                 return { success: true, data: balance };
             } catch (error) {
                 Sentry.captureException(error);

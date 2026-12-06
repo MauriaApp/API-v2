@@ -74,13 +74,14 @@ export async function jobsUploadRoute(fastify: FastifyInstance) {
 
                 const sessionManager = new PrintSessionManager();
                 const printClient = new PrintClient(sessionManager);
-                await sessionManager.login(email, password);
-                await printClient.uploadJob(
-                    buffer,
-                    file.filename,
-                    file.mimetype,
-                    field("bw") === "true",
-                    field("duplex") === "true"
+                await sessionManager.run(email, password, () =>
+                    printClient.uploadJob(
+                        buffer,
+                        file.filename,
+                        file.mimetype,
+                        field("bw") === "true",
+                        field("duplex") === "true"
+                    )
                 );
                 return { success: true };
             } catch (error) {

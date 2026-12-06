@@ -52,11 +52,11 @@ export async function jobsRoute(fastify: FastifyInstance) {
             const printClient = new PrintClient(sessionManager);
 
             try {
-                await sessionManager.login(
+                const jobs = await sessionManager.run(
                     request.body.email,
-                    request.body.password
+                    request.body.password,
+                    () => printClient.listJobs(request.body.folder)
                 );
-                const jobs = await printClient.listJobs(request.body.folder);
                 return { success: true, data: jobs };
             } catch (error) {
                 Sentry.captureException(error);
