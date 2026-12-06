@@ -46,6 +46,10 @@ import {
     markCalendarAuthFailure,
 } from "../utils/calendar-auth-registry";
 import { AurionAuthError } from "../utils/session-manager";
+import { resolveColleGroup } from "../../supa-data/utils/colles-roster";
+import type { ColleGroup } from "../../supa-data/utils/colles-roster";
+import { buildColleEvents } from "../utils/colles-schedule";
+import { resolveDsEvents } from "../utils/ds-schedule";
 import { IdRequest } from "../../../types/aurion";
 
 /** A scrape is capped so a hanging Aurion cannot hang the poll. */
@@ -85,6 +89,41 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
+ * The planning as the app shows it: CPG students get their khôlles merged
+ * in and their CPG2 "DS selon planning" placeholders resolved to the real
+ * DS. The roster resolution only matches exact full names here —
+ * confirming CPG from Aurion grades would double the scrape load, and a
+ * strict match serves every well-formed login without ever risking a
+ * stranger's khôlles. Best-effort: a Supabase hiccup serves the raw
+ * planning rather than failing the feed.
+ */
+async function enrichPlanning(
+    events: CalendarEvent[],
+    email: string,
+    start: number,
+    end: number
+): Promise<CalendarEvent[]> {
+    let match: ColleGroup | null = null;
+    try {
+        match = await resolveColleGroup(email, false);
+    } catch (error) {
+        console.warn(
+            `[aurion-calendar] colles roster unavailable (${hashEmail(email)}): ${error instanceof Error ? error.message : "unknown error"}`
+        );
+        return events;
+    }
+    if (!match) {
+        return events;
+    }
+    const resolved = resolveDsEvents(events, match.class);
+    const colles = buildColleEvents(match.class, match.group, start, end);
+    console.log(
+        `[aurion-calendar] colles merged (${hashEmail(email)}): ${match.class}/${match.group}, ${colles.length} khôlles in window`
+    );
+    return [...resolved, ...colles];
+}
+
+/**
  * Scrape the Aurion planning over the subscription window (-7 / +60 days)
  * and prime the cache. A late answer (the timeout rejected first) still
  * stores: the next poll then hits the cache.
@@ -98,12 +137,16 @@ async function scrapePlanning(
     const scrape = async (): Promise<PlanningCacheEntry> => {
         const sessionManager = new SessionManager();
         const aurionPlanning = new AurionPlanning(sessionManager);
-        const events = (await aurionPlanning.getPlanning(
+        const raw = (await aurionPlanning.getPlanning(
             email,
             password,
             start,
             end
         )) as CalendarEvent[];
+        const events = await enrichPlanning(raw, email, start, end);
+        events.sort(
+            (a, b) => Date.parse(a.start) - Date.parse(b.start)
+        );
         const ics = buildIcs(events);
         storePlanning(email, events, ics);
         return { events, fetchedAt: Date.now(), lastGoodIcs: ics };
