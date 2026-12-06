@@ -14,6 +14,7 @@ import {
     storeHomeState,
     storeSession,
 } from "./session-cache";
+import { credentialKey } from "../../../utils/credential-key";
 
 const BASE_URL = "https://aurion.junia.com";
 
@@ -48,11 +49,18 @@ export type LoginOptions = {
 
 export class SessionManager {
     private email = "";
+    /**
+     * Cache key of this session: an HMAC of the credentials, never the email
+     * alone (see src/utils/credential-key.ts). Derived on login and kept only
+     * for the lifetime of the request.
+     */
+    private sessionKey = "";
     private cookieJar = new CookieJar();
     private _client?: Got | undefined;
 
     /**
-     * In-flight logins, keyed by email. Concurrent cold requests for the same
+     * In-flight logins, keyed by the credential digest like the cache itself.
+     * Concurrent cold requests for the same
      * user (the welcome page prefetches three Aurion features at once) share
      * one Aurion login instead of creating three sessions with three jars —
      * diverging jars would defeat the home-page single-flight. The entry is
@@ -106,6 +114,7 @@ export class SessionManager {
         options?: LoginOptions
     ): Promise<boolean> {
         this.email = email;
+        this.sessionKey = credentialKey(email, password);
 
         if (options?.noCache) {
             // Keep whatever jar the client is already bound to: callers that
@@ -115,7 +124,7 @@ export class SessionManager {
         }
 
         if (!options?.force) {
-            const cached = getCachedSession(email);
+            const cached = getCachedSession(this.sessionKey);
             if (cached) {
                 this.adoptJar(cached.cookieJar);
                 console.log(`[aurion-session] cache hit (${email})`);
@@ -123,7 +132,9 @@ export class SessionManager {
             }
             // Join a concurrent login for the same email instead of stacking
             // a second one — the requests all carry the same credentials.
-            const inFlight = SessionManager.inFlightLogins.get(email);
+            const inFlight = SessionManager.inFlightLogins.get(
+                this.sessionKey
+            );
             if (inFlight) {
                 this.adoptJar(await inFlight);
                 console.log(
@@ -134,12 +145,12 @@ export class SessionManager {
         }
 
         const login = this.freshLogin(email, password);
-        SessionManager.inFlightLogins.set(email, login);
+        SessionManager.inFlightLogins.set(this.sessionKey, login);
         try {
             await login;
             return false;
         } finally {
-            SessionManager.inFlightLogins.delete(email);
+            SessionManager.inFlightLogins.delete(this.sessionKey);
         }
     }
 
@@ -150,7 +161,7 @@ export class SessionManager {
     ): Promise<CookieJar> {
         this.adoptJar(new CookieJar());
         await this.postLogin(email, password);
-        storeSession(email, this.cookieJar);
+        storeSession(this.sessionKey, this.cookieJar);
         console.log(`[aurion-session] cache miss, fresh login (${email})`);
         return this.cookieJar;
     }
@@ -177,7 +188,7 @@ export class SessionManager {
             console.warn(
                 `[aurion-session] cached session failed (${email}), retrying with a fresh login`
             );
-            invalidateSession(email);
+            invalidateSession(this.sessionKey);
             await this.login(email, password, { force: true });
             return await flow();
         }
@@ -192,22 +203,22 @@ export class SessionManager {
      * single load instead of each paying the rendering.
      */
     async fetchHomePageState(): Promise<HomeState> {
-        const entry = getCachedSession(this.email);
+        const entry = getCachedSession(this.sessionKey);
         if (entry && entry.cookieJar === this.cookieJar) {
             if (entry.homeState) {
                 return entry.homeState;
             }
-            const inFlight = getHomeStatePromise(this.email);
+            const inFlight = getHomeStatePromise(this.sessionKey);
             if (inFlight) {
                 return inFlight;
             }
         }
         const load = this.loadHomePageState();
-        setHomeStatePromise(this.email, load, this.cookieJar);
+        setHomeStatePromise(this.sessionKey, load, this.cookieJar);
         try {
             return await load;
         } finally {
-            clearHomeStatePromise(this.email, load);
+            clearHomeStatePromise(this.sessionKey, load);
         }
     }
 
@@ -223,7 +234,7 @@ export class SessionManager {
             formId: PageParser.parseFormId(res.body),
             idInit: PageParser.parseIdInit(res.body),
         };
-        storeHomeState(this.email, homeState, this.cookieJar);
+        storeHomeState(this.sessionKey, homeState, this.cookieJar);
         return homeState;
     }
 

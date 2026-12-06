@@ -1,12 +1,17 @@
 /**
- * In-memory cache of authenticated Aurion sessions, keyed by email.
+ * In-memory cache of authenticated Aurion sessions, keyed by an HMAC of the
+ * credentials (src/utils/credential-key.ts) — never by the email alone.
  *
  * A login plus a home-page load costs several seconds on Aurion's side, so
  * authenticated sessions (the cookie jars Aurion hands back, plus the tokens
  * parsed from the home page) are reused across requests for a few minutes
  * instead of being rebuilt from scratch every time.
  *
- * Only cookies and page tokens are cached — never the email or password.
+ * Keying on the credentials is what keeps the cache from being an
+ * authentication bypass: keyed by email alone, a request carrying the right
+ * email and any password would adopt the cached session and serve somebody
+ * else's data for the whole TTL. Only cookies and page tokens are cached —
+ * never the email or password, and the digest only lives as a Map key in RAM.
  * The cache is never persisted: a restart or redeploy empties it, and every
  * request simply falls back to a fresh login.
  */
@@ -49,21 +54,21 @@ function ttlMs(): number {
 const cache = new Map<string, SessionEntry>();
 
 function purgeExpired(now: number): void {
-    for (const [email, entry] of cache) {
+    for (const [key, entry] of cache) {
         if (entry.expiresAt <= now) {
-            cache.delete(email);
+            cache.delete(key);
         }
     }
 }
 
-/** The cached entry for `email`, or null. Slides the TTL on hit. */
-export function getCachedSession(email: string): SessionEntry | null {
+/** The cached entry for `key`, or null. Slides the TTL on hit. */
+export function getCachedSession(key: string): SessionEntry | null {
     const now = Date.now();
     purgeExpired(now);
-    const entry = cache.get(email);
+    const entry = cache.get(key);
     if (!entry || entry.expiresAt <= now) {
         if (entry) {
-            cache.delete(email);
+            cache.delete(key);
         }
         return null;
     }
@@ -71,19 +76,19 @@ export function getCachedSession(email: string): SessionEntry | null {
     return entry;
 }
 
-export function storeSession(email: string, cookieJar: CookieJar): void {
-    cache.set(email, {
+export function storeSession(key: string, cookieJar: CookieJar): void {
+    cache.set(key, {
         cookieJar,
         expiresAt: Date.now() + ttlMs(),
     });
 }
 
 export function storeHomeState(
-    email: string,
+    key: string,
     homeState: HomeState,
     cookieJar: CookieJar
 ): void {
-    const entry = cache.get(email);
+    const entry = cache.get(key);
     // Home-page tokens are session-bound: only the session that owns the
     // cached jar may store its tokens on the entry. A request on an orphaned
     // jar (its entry was replaced by a newer login) just doesn't cache.
@@ -93,20 +98,18 @@ export function storeHomeState(
     entry.homeState = homeState;
 }
 
-/** The in-flight home-page load for `email`, if one is running. */
-export function getHomeStatePromise(
-    email: string
-): Promise<HomeState> | null {
-    return cache.get(email)?.homeStatePromise ?? null;
+/** The in-flight home-page load for `key`, if one is running. */
+export function getHomeStatePromise(key: string): Promise<HomeState> | null {
+    return cache.get(key)?.homeStatePromise ?? null;
 }
 
 /** Publish an in-flight home-page load. Jar-mismatched loaders are ignored. */
 export function setHomeStatePromise(
-    email: string,
+    key: string,
     promise: Promise<HomeState>,
     cookieJar: CookieJar
 ): void {
-    const entry = cache.get(email);
+    const entry = cache.get(key);
     if (!entry || entry.cookieJar !== cookieJar) {
         return;
     }
@@ -115,16 +118,16 @@ export function setHomeStatePromise(
 
 /** Clear an in-flight load, without touching one published by someone else. */
 export function clearHomeStatePromise(
-    email: string,
+    key: string,
     promise: Promise<HomeState>
 ): void {
-    const entry = cache.get(email);
+    const entry = cache.get(key);
     if (entry?.homeStatePromise !== promise) {
         return;
     }
     entry.homeStatePromise = undefined;
 }
 
-export function invalidateSession(email: string): void {
-    cache.delete(email);
+export function invalidateSession(key: string): void {
+    cache.delete(key);
 }
