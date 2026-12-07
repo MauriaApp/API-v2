@@ -179,7 +179,14 @@ function decryptWith(candidate: Buffer, raw: Buffer): CalendarPayload | null {
     if (typeof parsed !== "object" || parsed === null) {
         return null;
     }
-    const { email, password } = parsed as Record<string, unknown>;
+    const { scope, email, password } = parsed as Record<string, unknown>;
+    // A payload sealed for another surface decrypts fine but is not a
+    // subscription: its `scope` says so. Blobs issued before the MCP surface
+    // existed carry no scope at all, and must keep decrypting — hence
+    // `undefined` passes.
+    if (scope !== undefined && scope !== "calendar") {
+        return null;
+    }
     if (typeof email !== "string" || !email) {
         return null;
     }

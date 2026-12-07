@@ -5,9 +5,10 @@
   "main": "index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
-    "build": "tsc && npm run check:calendar-url",
+    "build": "tsc && npm run check:calendar-url && npm run check:mcp-url",
     "start": "node dist/index.js",
-    "check:calendar-url": "ts-node -T scripts/calendar-url-golden.ts"
+    "check:calendar-url": "ts-node -T scripts/calendar-url-golden.ts",
+    "check:mcp-url": "ts-node -T scripts/mcp-url-golden.ts"
   },
   "keywords": [],
   "author": "",

@@ -6,6 +6,7 @@ import { absencesRoute } from "./absences/route";
 import { documentsRoute } from "./documents/route";
 import { warmRoute } from "./warm/route";
 import { calendarRoute } from "./calendar/route";
+import { mcpRoute } from "./mcp/route";
 
 export default {
     loginRoute,
@@ -16,4 +17,5 @@ export default {
     documentsRoute,
     warmRoute,
     calendarRoute,
+    mcpRoute,
 };
