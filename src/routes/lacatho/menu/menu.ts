@@ -18,7 +18,15 @@ let cache: { data: DailyMenu; fetchedAt: number } | null = null;
 const USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:135.0) Gecko/20100101 Firefox/135.0";
 
-/** Scrape the current PDF url from the menu-jour page (Next.js RSC payload). */
+/**
+ * Scrape the current PDF url from the menu-jour page (Next.js RSC payload).
+ *
+ * The page also embeds poster images from the same asset host, and which URL
+ * comes first in the payload varies from one response to the next: taking the
+ * first match downloaded a PNG half the time, and pdf.js then rejected it
+ * ("Invalid PDF structure."). Ask the CDN for each candidate's content type and
+ * keep the first one that really serves a PDF.
+ */
 async function resolvePdfUrl(): Promise<string> {
     try {
         const res = await fetch(MENU_PAGE_URL, {
@@ -26,10 +34,24 @@ async function resolvePdfUrl(): Promise<string> {
         });
         if (!res.ok) return FALLBACK_PDF_URL;
         const html = await res.text();
-        const match = html.match(
-            /(https:\/\/rabbit-api\.all-lacatho\.fr\/assets\/[0-9a-f-]{36})/i
-        );
-        return match?.[1] ?? FALLBACK_PDF_URL;
+        const candidates = [
+            ...new Set(
+                html.match(
+                    /https:\/\/rabbit-api\.all-lacatho\.fr\/assets\/[0-9a-f-]{36}/gi
+                ) ?? []
+            ),
+        ];
+        for (const candidate of candidates) {
+            const head = await fetch(candidate, {
+                method: "HEAD",
+                headers: { "User-Agent": USER_AGENT },
+            });
+            const type = head.headers.get("content-type") ?? "";
+            if (head.ok && type.includes("application/pdf")) {
+                return candidate;
+            }
+        }
+        return candidates[0] ?? FALLBACK_PDF_URL;
     } catch {
         return FALLBACK_PDF_URL;
     }
