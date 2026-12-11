@@ -52,16 +52,14 @@ import { resolveColleGroup } from "../../supa-data/utils/colles-roster";
 import type { ColleGroup } from "../../supa-data/utils/colles-roster";
 import { buildColleEvents } from "../utils/colles-schedule";
 import { resolveDsEvents } from "../utils/ds-schedule";
+import {
+    PLANNING_FUTURE_MS,
+    PLANNING_PAST_MS,
+} from "../utils/planning-window";
 import { IdRequest } from "../../../types/aurion";
 
 /** A scrape is capped so a hanging Aurion cannot hang the poll. */
 const SCRAPE_TIMEOUT_MS = 20_000;
-/**
- * What Aurion itself still serves. Everything older is history we keep
- * ourselves: asking for more would return nothing.
- */
-const SCRAPE_PAST_MS = 7 * 24 * 60 * 60 * 1000;
-const SCRAPE_FUTURE_MS = 60 * 24 * 60 * 60 * 1000;
 /** How far back the feed keeps the history, so clients stop deleting it. */
 const HISTORY_KEEP_MS = 180 * 24 * 60 * 60 * 1000;
 /** Beyond that, a stale planning also carries an informational event. */
@@ -134,8 +132,8 @@ async function enrichPlanning(
 }
 
 /**
- * Scrape the Aurion planning over the window Aurion still serves (-7 / +60
- * days), graft it onto the history we kept, and prime the cache. A late
+ * Scrape the Aurion planning over the shared window (-7 days of past, +365
+ * days ahead), graft it onto the history we kept, and prime the cache. A late
  * answer (the timeout rejected first) still stores: the next poll then hits
  * the cache.
  */
@@ -143,8 +141,8 @@ async function scrapePlanning(
     email: string,
     password: string
 ): Promise<PlanningCacheEntry> {
-    const start = Date.now() - SCRAPE_PAST_MS;
-    const end = Date.now() + SCRAPE_FUTURE_MS;
+    const start = Date.now() - PLANNING_PAST_MS;
+    const end = Date.now() + PLANNING_FUTURE_MS;
     const scrape = async (): Promise<PlanningCacheEntry> => {
         const sessionManager = new SessionManager();
         const aurionPlanning = new AurionPlanning(sessionManager);
