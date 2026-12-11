@@ -1,6 +1,10 @@
 import { FastifyInstance } from "fastify";
 import { SessionManager } from "../utils/session-manager";
 import { AurionPlanning } from "./planning";
+import {
+    PLANNING_FUTURE_MS,
+    PLANNING_PAST_MS,
+} from "../utils/planning-window";
 import { PlanningRequest } from "../../../types/aurion";
 import Sentry from "@sentry/node";
 
@@ -10,7 +14,7 @@ export async function planningRoute(fastify: FastifyInstance) {
         {
             schema: {
                 description:
-                    "Timestamp optionnel. Si pas de temps, start = aujourd'hui, end = aujourd'hui + 2 mois. ATTENTION: Les timestamps sont en MILLISECONDES !",
+                    "Timestamp optionnel. Si pas de temps, start = aujourd'hui - 7 jours, end = start + 1 an. ATTENTION: Les timestamps sont en MILLISECONDES !",
                 body: {
                     type: "object",
                     properties: {
@@ -76,11 +80,11 @@ export async function planningRoute(fastify: FastifyInstance) {
 
             const start = request.body.startTimestamp
                 ? request.body.startTimestamp
-                : Date.now() - 7 * 24 * 60 * 60 * 1000; // -1 semaine
+                : Date.now() - PLANNING_PAST_MS;
 
             const end = request.body.endTimestamp
                 ? request.body.endTimestamp
-                : start + 60 * 24 * 60 * 60 * 1000; // + 2 months
+                : start + PLANNING_FUTURE_MS;
 
             try {
                 const planning = await aurionClient.getPlanning(
