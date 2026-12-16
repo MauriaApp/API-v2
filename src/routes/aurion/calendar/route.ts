@@ -161,7 +161,7 @@ async function scrapePlanning(
             start,
             Date.now() - HISTORY_KEEP_MS
         );
-        const ics = buildIcs(events);
+        const ics = buildIcs(events, email);
         storePlanning(email, events, ics);
         return { events, fetchedAt: Date.now(), lastGoodIcs: ics };
     };
@@ -357,10 +357,13 @@ export async function calendarRoute(fastify: FastifyInstance) {
                     // Stale for more than a day: keep the planning but say
                     // it is not current.
                     return sendIcs(
-                        buildIcs([
-                            ...stale.events,
-                            makeMessageEvent(PLANNING_UNAVAILABLE_EVENT),
-                        ]),
+                        buildIcs(
+                            [
+                                ...stale.events,
+                                makeMessageEvent(PLANNING_UNAVAILABLE_EVENT),
+                            ],
+                            email
+                        ),
                         SHORT_CACHE_SECONDS
                     );
                 }
