@@ -11,9 +11,20 @@ import crypto from "crypto";
  * the student whose cached session must serve it. A Fly machine without that
  * session answers "session expired" and the user relaunches the download from
  * the app, which is cheap: the token lives two minutes.
+ *
+ * The lifetime is decided by the surface that mints the token, not guessed from
+ * the request. The browser downloads within seconds of the POST, so two minutes
+ * is already generous; an MCP client, by contrast, has to finish a tool call,
+ * hand the URL to the model, and let it fetch — a whole turn of a conversation,
+ * which a chat turn easily outlives. Both keep the same key and the same sealed
+ * format, only `exp` differs.
  */
 
 const TOKEN_TTL_MS = 2 * 60 * 1000;
+
+/** Lifespan of a link handed to an MCP client (see `createLearningDownloadToken`). */
+export const LEARNING_MCP_TOKEN_TTL_MS = 10 * 60 * 1000;
+
 const KEY_SALT = "mauria-learning-download";
 
 export interface LearningDownloadTokenPayload {
@@ -42,9 +53,10 @@ function getKey(): Buffer {
 }
 
 export function createLearningDownloadToken(
-    payload: LearningDownloadTokenPayload
+    payload: LearningDownloadTokenPayload,
+    ttlMs: number = TOKEN_TTL_MS
 ): string {
-    const sealed: SealedPayload = { ...payload, exp: Date.now() + TOKEN_TTL_MS };
+    const sealed: SealedPayload = { ...payload, exp: Date.now() + ttlMs };
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv("aes-256-gcm", getKey(), iv);
     const body = Buffer.concat([

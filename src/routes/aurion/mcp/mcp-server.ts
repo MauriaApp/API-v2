@@ -39,7 +39,12 @@ const INSTRUCTIONS =
     "free slots); pass a window for anything but 'this week'. aurion_get_grades " +
     "answers grade and average questions. aurion_get_absences answers attendance " +
     "questions. Each call may pay a multi-second Aurion login: call once, " +
-    "then reason from that answer rather than calling again.";
+    "then reason from that answer rather than calling again. " +
+    "For Junia Learning documents: learning_find handles a title the student " +
+    "names, learning_list_folder browses one level when they do not, and " +
+    "learning_get_file_links turns the paths into public links. Those tools " +
+    "return links, not contents: a client with web access can fetch a link and " +
+    "read the file itself, others can only hand the link to the student.";
 
 export type RpcOutcome = {
     status: number;
