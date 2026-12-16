@@ -39,7 +39,20 @@ const INSTRUCTIONS =
     "free slots); pass a window for anything but 'this week'. aurion_get_grades " +
     "answers grade and average questions. aurion_get_absences answers attendance " +
     "questions. Each call may pay a multi-second Aurion login: call once, " +
-    "then reason from that answer rather than calling again.";
+    "then reason from that answer rather than calling again. " +
+    "For Junia Learning documents: learning_find handles a title the student " +
+    "names, learning_list_folder browses one level when they do not, and " +
+    "learning_get_file_links turns the paths into public links. Aurion documents " +
+    "work the same way: aurion_list_documents, then " +
+    "aurion_get_document_links. Those tools return links, not contents: a client " +
+    "with web access can fetch a link and read the file itself, others can only " +
+    "hand the link to the student; activities (quiz, devoir, Wooclap) go through " +
+    "learning_get_activity_links instead. campus_get_menu answers what is at the " +
+    "restaurant today. For the campus association directory, " +
+    "campus_find_associations searches by theme with several keywords and " +
+    "campus_get_association then reads one in full. campus_get_status is for one " +
+    "case only: another tool just failed and you need to know whether Aurion " +
+    "itself is down, or the student asked. Do not call it as a warm-up.";
 
 export type RpcOutcome = {
     status: number;
