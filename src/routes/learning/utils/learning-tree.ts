@@ -25,6 +25,7 @@ import type {
     LearningFolderFile,
 } from "../../../types/learning";
 import type { JuniaLearning } from "../learning";
+import { fold } from "../../../utils/match-name";
 import { LearningLoginRequiredError } from "./learning-session-cache";
 
 /** A place a path can point at. */
@@ -125,22 +126,6 @@ function memo<T>(key: string, load: () => Promise<T>): Promise<T> {
         cache.set(key, { expires: Date.now() + CACHE_TTL_MS, value });
         return value;
     });
-}
-
-/**
- * Compare names the way someone retypes them from memory: case, accents,
- * apostrophes and separators do not count. `S8 - Réseau` has to answer to
- * `s8 reseau`, because a model that read the listing once will not reproduce a
- * hyphen and two spaces two calls later.
- */
-export function fold(value: string): string {
-    return value
-        .normalize("NFD")
-        .replace(/\p{Diacritic}/gu, "")
-        .toLowerCase()
-        .replace(/[’‘]/g, "'")
-        .replace(/[\s_-]+/g, " ")
-        .trim();
 }
 
 export function splitPath(path: string | undefined): string[] {
@@ -418,6 +403,50 @@ export async function listFolder(
         kind,
         parent,
         children,
+    };
+}
+
+/** An activity's external link: the one thing a file resolver cannot give. */
+export interface LearningActivity {
+    name: string;
+    path: string;
+    type: string;
+    url: string;
+}
+
+/**
+ * The leaf an activity path names. A quiz, a devoir or a Wooclap page is not a
+ * document: it lives behind Moodle and only `JuniaLearning.resolveActivity`
+ * knows where it leads, so this returns the activity itself, not a link.
+ */
+export async function resolveActivity(
+    learning: JuniaLearning,
+    sessionKey: string,
+    segments: string[]
+): Promise<LearningActivity> {
+    if (segments.length === 0) {
+        throw new LearningPathError(
+            "Un chemin d'activité est attendu, pas la racine."
+        );
+    }
+    const parentSegments = segments.slice(0, -1);
+    const lastSegment = segments[segments.length - 1] as string;
+    const { node, path } = await walk(learning, sessionKey, parentSegments);
+    const children = await childrenOf(learning, sessionKey, node, path);
+    const child = pick(children, lastSegment, path);
+    if (child.kind !== "activity" || !child.url) {
+        throw new LearningPathError(
+            `« ${child.path} » n'est pas une activité : ` +
+                (child.kind === "file"
+                    ? "c'est un fichier, il passe par l'outil de liens de fichiers."
+                    : "c'est un dossier, il s'ouvre avec l'outil de navigation.")
+        );
+    }
+    return {
+        name: child.name,
+        path: child.path,
+        type: child.type ?? "activity",
+        url: child.url,
     };
 }
 

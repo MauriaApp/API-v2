@@ -25,6 +25,7 @@ import {
     findPaths,
     LearningPathError,
     listFolder,
+    resolveActivity as resolveActivityNode,
     resolveFile,
     splitPath,
 } from "../../learning/utils/learning-tree";
@@ -37,11 +38,36 @@ const MCP_BASE_URL = process.env.MCP_BASE_URL ?? "https://mauria-api.fly.dev";
 const MAX_LISTED = 200;
 /** Links minted per call: a turn should not return forty URLs. */
 const MAX_LINK_PATHS = 10;
+/** Each activity resolution reads a Moodle page, sometimes two. */
+const MAX_ACTIVITY_PATHS = 5;
 /** A search is a scrape; the deadline keeps it inside a client timeout. */
 const FIND_DEADLINE_MS = 20_000;
 /** Course pages are the expensive ones (one request per section). */
 const FIND_MAX_COURSES = 6;
 const FIND_MAX_MATCHES = 20;
+/** One or two Moodle pages, sometimes a consent hop before the frame. */
+const ACTIVITY_TIMEOUT_MS = 30_000;
+
+/** The same six-line helper the other MCP modules duplicate on purpose. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(
+            () => reject(new Error(`Junia Learning n'a pas répondu en ${ms} ms`)),
+            ms
+        );
+        timer.unref?.();
+        promise.then(
+            (value) => {
+                clearTimeout(timer);
+                resolve(value);
+            },
+            (error) => {
+                clearTimeout(timer);
+                reject(error);
+            }
+        );
+    });
+}
 
 /**
  * Restoring a Moodle session needs the Microsoft A2F, which only the app can
@@ -229,6 +255,78 @@ export async function getLearningFileLinks(
 
         return {
             expiresInSeconds: Math.round(LEARNING_MCP_TOKEN_TTL_MS / 1000),
+            total: raw.length,
+            count: links.length,
+            truncated: raw.length > wanted.length,
+            links,
+            failed,
+        };
+    });
+}
+
+/**
+ * The external link behind an activity (quiz, devoir, forum, Wooclap, LTI).
+ *
+ * The file tools cannot answer this one: an activity is not a document, it is a
+ * page whose real target only Moodle knows. Resolving it costs one or two page
+ * fetches per activity, hence the tighter cap and the per-item failure report —
+ * an activity may legitimately expose nothing outside Moodle.
+ */
+export async function getLearningActivityLinks(
+    identity: McpIdentity,
+    args: Record<string, unknown>
+): Promise<unknown> {
+    const raw = Array.isArray(args.paths)
+        ? args.paths.filter((entry): entry is string => typeof entry === "string")
+        : [];
+    if (raw.length === 0) {
+        throw new McpToolError(
+            "`paths` doit contenir au moins un chemin d'activité, tel que listé dans `activities` par `learning_list_folder`."
+        );
+    }
+    const wanted = raw.slice(0, MAX_ACTIVITY_PATHS);
+
+    return withSession(identity, async (learning, sessionKey) => {
+        const links: Array<{
+            name: string;
+            path: string;
+            type: string;
+            url: string;
+        }> = [];
+        const failed: Array<{ path: string; reason: string }> = [];
+
+        for (const path of wanted) {
+            try {
+                const activity = await resolveActivityNode(
+                    learning,
+                    sessionKey,
+                    splitPath(path)
+                );
+                const url = await withTimeout(
+                    learning.resolveActivity(activity.url),
+                    ACTIVITY_TIMEOUT_MS
+                );
+                links.push({
+                    name: activity.name,
+                    path: activity.path,
+                    type: activity.type,
+                    url,
+                });
+            } catch (error) {
+                if (error instanceof LearningLoginRequiredError) {
+                    throw error;
+                }
+                failed.push({
+                    path,
+                    reason:
+                        error instanceof Error
+                            ? error.message
+                            : "activité invalide",
+                });
+            }
+        }
+
+        return {
             total: raw.length,
             count: links.length,
             truncated: raw.length > wanted.length,

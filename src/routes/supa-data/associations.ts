@@ -48,7 +48,8 @@ export async function associationsRoute(fastify: FastifyInstance) {
     );
 }
 
-const getAssos = async () => {
+/** Exported for the MCP tool: the same rows, the same sort, one source. */
+export const getAssos = async () => {
     try {
         const { data, error } = await getSupabase().from("associations").select("*");
         if (error) throw error;
