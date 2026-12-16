@@ -121,6 +121,7 @@ type ParsedTitle = {
     location: string;
     type: string;
     teacher: string;
+    notes: string;
 };
 
 function parseTitle(title: string, studentEmail?: string): ParsedTitle {
@@ -139,6 +140,7 @@ function parseTitle(title: string, studentEmail?: string): ParsedTitle {
                 : "",
             type: filled[2] ?? "",
             teacher: filled[3] ?? "",
+            notes: "",
         };
     }
 
@@ -156,6 +158,10 @@ function parseTitle(title: string, studentEmail?: string): ParsedTitle {
         location,
         type: lines[typeIndex] ?? "",
         teacher,
+        // Exam instructions and the alphabetical room split Aurion writes
+        // above the course name: only kept when a course name exists, since
+        // they then stand in for it otherwise.
+        notes: course ? note.join("\n") : "",
     };
 }
 
@@ -261,7 +267,9 @@ function eventLines(event: CalendarEvent, studentEmail?: string): string[] {
     }
     const description =
         event.description ??
-        [parsed.type, parsed.teacher].filter(Boolean).join(" — ");
+        [[parsed.type, parsed.teacher].filter(Boolean).join(" — "), parsed.notes]
+            .filter(Boolean)
+            .join("\n\n");
     if (description) {
         lines.push(`DESCRIPTION:${escapeText(description)}`);
     }
