@@ -8,6 +8,7 @@
  */
 
 import { createHash } from "crypto";
+import { compactCalendarRoom, resolveCalendarRoom } from "./calendar-rooms";
 
 export type CalendarEvent = {
     id: string;
@@ -122,7 +123,7 @@ type ParsedTitle = {
     teacher: string;
 };
 
-function parseTitle(title: string): ParsedTitle {
+function parseTitle(title: string, studentEmail?: string): ParsedTitle {
     const lines = title.split("\n").map((line) => line.trim());
     const timeIndex = lines.findIndex((line) => timeRange.test(line));
     const typeIndex = timeIndex === -1 ? lines.length - 2 : timeIndex - 1;
@@ -133,7 +134,9 @@ function parseTitle(title: string): ParsedTitle {
         const filled = lines.filter(Boolean);
         return {
             course: filled[1] ?? filled[0] ?? title,
-            location: filled[0] ?? "",
+            location: filled.length > 1
+                ? resolveCalendarRoom(filled.slice(0, 1), studentEmail)
+                : "",
             type: filled[2] ?? "",
             teacher: filled[3] ?? "",
         };
@@ -145,8 +148,8 @@ function parseTitle(title: string): ParsedTitle {
             .slice(typeIndex + 1)
             .find((line) => line && !timeRange.test(line)) ?? "";
     const leading = lines.slice(0, typeIndex - 1).filter(Boolean);
-    const location = leading[0] ?? "";
-    const note = leading.slice(1);
+    const location = resolveCalendarRoom(leading, studentEmail);
+    const note = leading.filter((line) => line !== location);
 
     return {
         course: course || note.join(" "),
@@ -211,7 +214,7 @@ const PARIS_VTIMEZONE = [
     "END:VTIMEZONE",
 ];
 
-function eventLines(event: CalendarEvent): string[] {
+function eventLines(event: CalendarEvent, studentEmail?: string): string[] {
     const start = toDate(event.start);
     const end = toDate(event.end);
     if (!start || !end) {
@@ -247,9 +250,11 @@ function eventLines(event: CalendarEvent): string[] {
         return lines;
     }
 
-    const parsed = parseTitle(event.title);
-    const summary =
+    const parsed = parseTitle(event.title, studentEmail);
+    const course =
         parsed.course || parsed.type || event.title.split("\n")[0] || "Cours";
+    const room = compactCalendarRoom(parsed.location);
+    const summary = room && room !== course ? `${room} · ${course}` : course;
     lines.push(`SUMMARY:${escapeText(summary)}`);
     if (parsed.location) {
         lines.push(`LOCATION:${escapeText(parsed.location)}`);
@@ -266,10 +271,10 @@ function eventLines(event: CalendarEvent): string[] {
 }
 
 /** Build the subscription ICS for a window of Aurion planning events. */
-export function buildIcs(events: CalendarEvent[]): string {
+export function buildIcs(events: CalendarEvent[], studentEmail?: string): string {
     const lines = [...FEED_HEADERS, ...PARIS_VTIMEZONE];
     for (const event of events) {
-        lines.push(...eventLines(event));
+        lines.push(...eventLines(event, studentEmail));
     }
     lines.push("END:VCALENDAR");
     return lines.map(foldLine).join(CRLF) + CRLF;
