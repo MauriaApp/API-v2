@@ -75,10 +75,26 @@ export class PageParser {
         return fullId;
     }
 
+    /**
+     * Aurion HTML-escapes the `&` of its labels (`M&amp;T`). Undo the entities
+     * it emits, `&amp;` last: unescaping it first would turn a doubly-encoded
+     * `&amp;lt;` into a real `<` instead of the literal `&lt;` it spells.
+     */
+    private static decodeEntities(text: string): string {
+        return text
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">")
+            .replace(/&quot;/g, '"')
+            .replace(/&#0?39;|&apos;/g, "'")
+            .replace(/&nbsp;/g, " ")
+            .replace(/&amp;/g, "&")
+            .trim();
+    }
+
     private static extractSpan(cell?: string): string {
         if (!cell) return "";
         const match = cell.match(/<span class="preformatted ">([^<]+)<\/span>/);
-        return match ? match[1]! : "";
+        return match ? PageParser.decodeEntities(match[1]!) : "";
     }
 
     static parseSidebarMenuIdForMonPlanning(body: string): string {
@@ -128,12 +144,14 @@ export class PageParser {
             throw new Error("Erreur: aucune absence trouvée");
         }
         return absRows.map((row) => {
-            const date = (row.match(
-                /<td role="gridcell" style="text-align: left">([^<]+)<\/td>/
-            ) || [, ""])[1];
+            const date = PageParser.decodeEntities(
+                (row.match(
+                    /<td role="gridcell" style="text-align: left">([^<]+)<\/td>/
+                ) || [, ""])[1] ?? ""
+            );
             const cells = [
                 ...row.matchAll(/<td role="gridcell">([^<]*)<\/td>/g),
-            ].map((m) => m[1]);
+            ].map((m) => PageParser.decodeEntities(m[1] ?? ""));
             return {
                 date,
                 type: cells[0],
@@ -156,14 +174,7 @@ export class PageParser {
             throw new Error("Détail de l'événement non trouvé");
         }
         const decode = (v: string) =>
-            v
-                .replace(/<[^>]*>/g, "")
-                .replace(/&amp;/g, "&")
-                .replace(/&#39;|&apos;/g, "'")
-                .replace(/&quot;/g, '"')
-                .replace(/&lt;/g, "<")
-                .replace(/&gt;/g, ">")
-                .trim();
+            PageParser.decodeEntities(v.replace(/<[^>]*>/g, ""));
 
         const rowsOf = (label: RegExp): string[][] => {
             const tab = [
