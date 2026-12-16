@@ -133,11 +133,15 @@ function parseTitle(title: string, studentEmail?: string): ParsedTitle {
         // Not enough lines to hold the fields: an event the user created
         // himself.
         const filled = lines.filter(Boolean);
+        // Resolve the room when the line is one, otherwise keep the raw
+        // first line: such an event has no other location to lose.
+        const room =
+            filled.length > 1
+                ? resolveCalendarRoom(filled.slice(0, 1), studentEmail)
+                : "";
         return {
             course: filled[1] ?? filled[0] ?? title,
-            location: filled.length > 1
-                ? resolveCalendarRoom(filled.slice(0, 1), studentEmail)
-                : "",
+            location: room || (filled[0] ?? ""),
             type: filled[2] ?? "",
             teacher: filled[3] ?? "",
             notes: "",
