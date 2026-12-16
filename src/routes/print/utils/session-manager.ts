@@ -7,6 +7,7 @@ import {
     storeSession,
 } from "./session-cache";
 import { credentialKey } from "../../../utils/credential-key";
+import { hashEmail } from "../../aurion/utils/calendar-crypto";
 
 export const PRINT_BASE = "https://print.junia.com/end-user/ui";
 
@@ -80,7 +81,7 @@ export class PrintSessionManager {
             const cached = getCachedSession(this.sessionKey);
             if (cached) {
                 this.adoptJar(cached);
-                console.log(`[print-session] cache hit (${email})`);
+                console.log(`[print-session] cache hit (${hashEmail(email)})`);
                 return true;
             }
         }
@@ -108,7 +109,7 @@ export class PrintSessionManager {
                 throw error;
             }
             console.warn(
-                `[print-session] cached session failed (${email}), retrying with a fresh login`
+                `[print-session] cached session failed (${hashEmail(email)}), retrying with a fresh login`
             );
             invalidateSession(this.sessionKey);
             await this.login(email, password, { force: true });
@@ -154,7 +155,7 @@ export class PrintSessionManager {
         }
 
         storeSession(this.sessionKey, this.cookieJar);
-        console.log(`[print-session] cache miss, fresh login (${email})`);
+        console.log(`[print-session] cache miss, fresh login (${hashEmail(email)})`);
     }
 
     /** Point the client at `cookieJar` and drop the current got instance. */
