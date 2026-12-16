@@ -15,6 +15,7 @@ import {
     storeSession,
 } from "./session-cache";
 import { credentialKey } from "../../../utils/credential-key";
+import { hashEmail } from "./calendar-crypto";
 
 const BASE_URL = "https://aurion.junia.com";
 
@@ -127,7 +128,7 @@ export class SessionManager {
             const cached = getCachedSession(this.sessionKey);
             if (cached) {
                 this.adoptJar(cached.cookieJar);
-                console.log(`[aurion-session] cache hit (${email})`);
+                console.log(`[aurion-session] cache hit (${hashEmail(email)})`);
                 return true;
             }
             // Join a concurrent login for the same email instead of stacking
@@ -138,7 +139,7 @@ export class SessionManager {
             if (inFlight) {
                 this.adoptJar(await inFlight);
                 console.log(
-                    `[aurion-session] joined an in-flight login (${email})`
+                    `[aurion-session] joined an in-flight login (${hashEmail(email)})`
                 );
                 return true;
             }
@@ -162,7 +163,7 @@ export class SessionManager {
         this.adoptJar(new CookieJar());
         await this.postLogin(email, password);
         storeSession(this.sessionKey, this.cookieJar);
-        console.log(`[aurion-session] cache miss, fresh login (${email})`);
+        console.log(`[aurion-session] cache miss, fresh login (${hashEmail(email)})`);
         return this.cookieJar;
     }
 
@@ -186,7 +187,7 @@ export class SessionManager {
                 throw error;
             }
             console.warn(
-                `[aurion-session] cached session failed (${email}), retrying with a fresh login`
+                `[aurion-session] cached session failed (${hashEmail(email)}), retrying with a fresh login`
             );
             invalidateSession(this.sessionKey);
             await this.login(email, password, { force: true });
